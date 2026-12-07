@@ -5,6 +5,9 @@ from langchain_community.vectorstores import FAISS
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.documents import Document
 
+from llm_config import get_embedding_model
+from local_kb_store import build_local_kb_index
+
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 KB_DIR = PROJECT_ROOT / "knowledge_base"
@@ -40,7 +43,12 @@ def load_knowledge_base():
 
     documents = []
 
-    for file_path in KB_DIR.glob("*.txt"):
+    kb_files = sorted(
+        p for p in KB_DIR.iterdir()
+        if p.is_file() and p.suffix.lower() in {".txt", ".md"}
+    )
+
+    for file_path in kb_files:
         if file_path.name == "manifest.txt":
             continue
         filename = file_path.name
@@ -91,21 +99,32 @@ def build_faiss_index():
         print("[ERROR] No knowledge-base documents found.")
         return
 
+    local_index_file = build_local_kb_index(documents, INDEX_DIR)
+    print(f"\n[SUCCESS] Local KB index saved: {local_index_file}")
+
     print(f"\nBuilding FAISS index from {len(documents)} documents...")
 
-    embeddings = HuggingFaceEmbeddings(
-        model_name="hkunlp/instructor-large"
-    )
+    try:
+        import faiss  # noqa: F401
 
-    vectorstore = FAISS.from_documents(
-        documents,
-        embeddings
-    )
+        embeddings = HuggingFaceEmbeddings(
+            model_name=get_embedding_model()
+        )
 
-    vectorstore.save_local(str(INDEX_DIR))
+        vectorstore = FAISS.from_documents(
+            documents,
+            embeddings
+        )
 
-    print("\n[SUCCESS] FAISS knowledge-base index created.")
-    print(f"Index location: {INDEX_DIR}")
+        vectorstore.save_local(str(INDEX_DIR))
+
+        print("\n[SUCCESS] FAISS knowledge-base index created.")
+        print(f"Index location: {INDEX_DIR}")
+    except (ImportError, OSError) as error:
+        print(
+            f"[INFO] FAISS native library unavailable ({error}); "
+            f"built local KB index instead."
+        )
 
     print("\nStored metadata:")
 

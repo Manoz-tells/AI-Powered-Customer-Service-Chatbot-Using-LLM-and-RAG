@@ -1,12 +1,12 @@
-import os
+import hashlib
 import json
+from pathlib import Path
+import re
 import streamlit as st
 from datetime import datetime
 
-from langchain_helper import (
-    safe_kb_query,
-    create_vector_db
-)
+from langchain_helper import safe_kb_query
+from kb_faiss_builder import build_faiss_index
 
 from sentiment_analyzer import SentimentAnalyzer
 from escalation_engine import EscalationEngine
@@ -20,7 +20,10 @@ from multimodal_safety import MultimodalSafetyGuard
 from multimodal_queue import MultimodalQueue
 from file_retention import FileRetentionManager
 
-JOB_STORE_FILE = "multimodal_jobs.json"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+JOB_STORE_FILE = PROJECT_ROOT / "multimodal_jobs.json"
+UPLOAD_DIR = PROJECT_ROOT / ".uploads"
+UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 # ============================================================
 # PAGE CONFIGURATION
@@ -105,8 +108,9 @@ if "multimodal_jobs" not in st.session_state:
             encoding="utf-8"
         ) as file:
 
-            st.session_state.multimodal_jobs = json.load(
-                file
+            loaded_jobs = json.load(file)
+            st.session_state.multimodal_jobs = (
+                loaded_jobs if isinstance(loaded_jobs, dict) else {}
             )
 
     except (
@@ -116,22 +120,8 @@ if "multimodal_jobs" not in st.session_state:
 
         st.session_state.multimodal_jobs = {}
 
-for saved_job in st.session_state.multimodal_jobs.values():
-    multimodal_queue.restore_job(saved_job)
-
-def save_multimodal_jobs():
-
-    with open(
-        JOB_STORE_FILE,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        json.dump(
-            st.session_state.multimodal_jobs,
-            file,
-            indent=4
-        )
+    for saved_job in st.session_state.multimodal_jobs.values():
+        multimodal_queue.restore_job(saved_job)
 
 # ============================================================
 # KNOWLEDGE BASE CREATION
@@ -143,11 +133,15 @@ if st.button("Create Knowledgebase"):
         "Creating knowledgebase..."
     ):
 
-        create_vector_db()
-
-    st.success(
-        "Knowledgebase created successfully."
-    )
+        try:
+            build_faiss_index()
+            st.success(
+                "Knowledgebase created successfully."
+            )
+        except Exception as error:
+            st.error(
+                f"Failed to create knowledgebase: {error}"
+            )
 
 
 # ============================================================
@@ -212,8 +206,14 @@ if uploaded_file:
 
     file_bytes = uploaded_file.getvalue()
 
-    temp_file_path = (
-        ".r5_" + uploaded_file.name
+    safe_name = re.sub(
+        r"[^A-Za-z0-9._-]",
+        "_",
+        Path(uploaded_file.name).name
+    )
+
+    temp_file_path = str(
+        UPLOAD_DIR / f".r5_{safe_name}"
     )
 
 
@@ -280,8 +280,6 @@ if uploaded_file:
             # CREATE STABLE UPLOAD KEY
             # =================================================
 
-            import hashlib
-
             upload_key = hashlib.sha256(
                 file_bytes
             ).hexdigest()
@@ -298,7 +296,11 @@ if uploaded_file:
                 job_result = (
                     multimodal_queue.submit(
                         multimodal_processor,
-                        temp_file_path
+                        temp_file_path,
+                        metadata={
+                            "file_name": uploaded_file.name,
+                            "upload_key": upload_key
+                        }
                     )
                 )
 
@@ -317,14 +319,9 @@ if uploaded_file:
                     "upload_key": upload_key
                 }
 
-                save_multimodal_jobs()
-
-
                 st.session_state.multimodal_upload_map[
                     upload_key
                 ] = job_id
-
-                save_multimodal_jobs()
 
                 st.info(
                     "File submitted for background processing."
@@ -359,7 +356,8 @@ if uploaded_file:
 
             if current_status in (
                 "queued",
-                "running"
+                "running",
+                "processing"
             ):
 
                 st.info(
@@ -632,7 +630,10 @@ if st.session_state.multimodal_jobs:
 
         elif job_status.get(
             "status"
-        ) == "running":
+        ) in (
+            "running",
+            "processing"
+        ):
 
             st.info(
                 "Processing file in background..."
@@ -900,6 +901,14 @@ if question:
             )
 
 
+        elif service_error == "MISSING_API_KEY":
+
+            st.info(
+                "Gemini API key is not configured. "
+                "Showing direct knowledge-base fallback results."
+            )
+
+
         elif service_error not in (
             "NO_KB_RESULTS",
             "NO_KB_CONTENT"
@@ -1036,6 +1045,25 @@ if question:
         # Ticket workflow
         # ----------------------------------------------------
 
+        conditions = set(
+            escalation_result.get("conditions", [])
+        )
+
+        if "account_compromise" in conditions:
+            ticket_severity = "critical"
+            ticket_issue_type = "security"
+        elif "legal_threat" in conditions:
+            ticket_severity = "critical"
+            ticket_issue_type = "legal"
+        elif "duplicate_payment" in conditions:
+            ticket_severity = "high"
+            ticket_issue_type = "payment"
+        else:
+            ticket_severity = (
+                "high" if sentiment == "urgent" else "medium"
+            )
+            ticket_issue_type = "payment"
+
         ticket_result = ticket_workflow.process(
 
             message=question,
@@ -1054,13 +1082,13 @@ if question:
 
             current_time=datetime.now(),
 
-            severity="high",
+            severity=ticket_severity,
 
             sentiment=sentiment,
 
             customer_impact="high",
 
-            issue_type="payment",
+            issue_type=ticket_issue_type,
 
             agents=agents
         )

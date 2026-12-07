@@ -1,11 +1,11 @@
 from typing import Dict, Any, List
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
 from dotenv import load_dotenv
 
 import json
 import re
+
+from llm_config import create_gemini_llm
 
 
 load_dotenv()
@@ -15,9 +15,7 @@ class SentimentAnalyzer:
 
     def __init__(self):
 
-        self.llm = ChatGoogleGenerativeAI(
-            model="gemini-3.6-flash"
-        )
+        self.llm = create_gemini_llm(temperature=0.0)
 
     # ========================================================
     # LOCAL FALLBACK SENTIMENT ANALYSIS
@@ -221,6 +219,17 @@ class SentimentAnalyzer:
 
         if conversation_history is None:
             conversation_history = []
+
+        if self.llm is None:
+            fallback_result = self._fallback_analyze(
+                message=message,
+                conversation_history=conversation_history
+            )
+            fallback_result["fallback"] = True
+            fallback_result["error"] = (
+                "Gemini API key not configured."
+            )
+            return fallback_result
 
         # Only use the most recent 10 messages.
         recent_history = conversation_history[-10:]

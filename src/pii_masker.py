@@ -69,28 +69,24 @@ class PIIMasker:
 
         return masked
 
+    def _mask_value(self, value):
+        if isinstance(value, dict):
+            return self.mask_dict(value)
+
+        if isinstance(value, list):
+            return [self._mask_value(item) for item in value]
+
+        if isinstance(value, str):
+            return self.mask(value)
+
+        return value
+
     def mask_dict(self, data):
 
         if not isinstance(data, dict):
-            return data
+            return self._mask_value(data)
 
-        masked_data = {}
-
-        for key, value in data.items():
-
-            if isinstance(value, list):
-
-                masked_data[key] = [
-                    self.mask(str(item))
-                    for item in value
-                ]
-
-            elif isinstance(value, str):
-
-                masked_data[key] = self.mask(value)
-
-            else:
-
-                masked_data[key] = value
-
-        return masked_data
+        return {
+            key: self._mask_value(value)
+            for key, value in data.items()
+        }

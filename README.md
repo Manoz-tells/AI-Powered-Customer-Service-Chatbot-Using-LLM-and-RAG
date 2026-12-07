@@ -1,66 +1,59 @@
+# AI-Powered Customer Service Chatbot Using LLM and RAG
 
-# Generatve AI Q&A: Question and Answer System Based on Google Palm LLM and Langchain for E-learning company  
+A Streamlit-based customer service assistant powered by **LangChain**, **FAISS**, **HuggingFace Instructor Embeddings**, and **Google Gemini** (`gemini-3.5-flash-lite` by default).
 
-This is an end to end LLM project based on Google Palm and Langchain. We are building a Q&A system for an e-learning company called Nullclass.Nullclass sells data related courses and virtual internships. They have thousands of learners who uses discord server or email to ask questions. This system will provide a streamlit based user interface for students where they can ask questions and get answers. 
-
-
-## Project Highlights
-
-- Use a real CSV file of FAQs that Nullclass company is using right now. 
-- Their human staff will use this file to assist their course learners.
-- We will build an LLM based question and answer system that can reduce the workload of their human staff.
-- Students should be able to use this system to ask questions directly and get answers within seconds
-
-
-
-## Installation
-
-1.Clone this repository to your local machine using:
-
-```bash
-  git clone https://github.com/aslin72/customer_service_chatbot_LLM.git
-```
-2.Navigate to the project directory:
-
-```bash
-  cd customer_service_chatbot_LLM
-```
-3. Install the required dependencies using pip:
-
-```bash
-  pip install -r requirements.txt
-```
-4.Acquire an api key through makersuite.google.com and put it in .env file
-
-```bash
-  GOOGLE_API_KEY="your_api_key_here"
-```
-## Usage
-
-1. Run the Streamlit app by executing:
-```bash
-streamlit run main.py
-
-```
-
-2.The web app will open in your browser.
-
-- To create a knowledebase of FAQs, click on Create Knolwedge Base button. It will take some time before knowledgebase is created so please wait.
-
-- Once knowledge base is created you will see a directory called faiss_index in your current folder
-
-- Now you are ready to ask questions. Type your question in Question box and hit Enter
-
-## Sample Questions
-  - Do you guys provide internship and also do you offer EMI payments?
-  - Do you have javascript course?
-  - Should I learn power bi or tableau?
-  - I've a MAC computer. Can I use powerbi on it?
-  - I don't see power pivot. how can I enable it?
+## Key Features
+- **Grounded Knowledge Base RAG (`src/langchain_helper.py`, `src/kb_faiss_builder.py`, `src/kb_update_pipeline.py`)**:
+  - Retrieves active, access-level-checked (`public` / `admin`) and date-valid (`effective_date` / `expiry_date`) documents from `faiss_kb_index/`.
+  - Scans retrieved context with `PromptInjectionGuard` before sending it to the LLM.
+  - Supports automatic versioning, quarantine of invalid or injected documents, and rollback via `kb_update_pipeline.py`.
+- **Sentiment Analysis, Tone Adjustment & Escalation (`src/sentiment_analyzer.py`, `src/tone_adjuster.py`, `src/escalation_engine.py`)**:
+  - Classifies customer sentiment (`positive`, `neutral`, `negative`, `frustrated`, `urgent`, `sarcastic`) with deterministic offline fallback when the API key or quota is unavailable.
+  - Adjusts response tone safely without altering policy facts.
+  - Detects account compromise, duplicate payments, legal threats, after-hours urgent issues, and SLA timeouts.
+- **Automated Support Ticketing & SLA Workflow (`src/ticket_workflow.py`)**:
+  - Extracts structured ticket fields, validates required fields, calculates priority & business-hour SLA status, detects duplicates/related tickets, routes to available agents by skill & workload, and masks PII for handoff (`src/ticket_handoff.py`, `src/pii_masker.py`).
+- **Multimodal Evidence Upload & Verification (`src/multimodal_processor.py`, `src/multimodal_queue.py`, `src/evidence_comparator.py`)**:
+  - Supports `.png`, `.jpg`, `.jpeg`, `.webp`, `.pdf` (`pypdf`), and `.txt` uploads in a background queue, checks quality, scans for prompt injection, masks PII, and verifies evidence against customer claims.
 
 ## Project Structure
+- `src/main.py`: Main Streamlit web application.
+- `src/llm_config.py`: Centralized Gemini & embedding configuration (`GEMINI_API_KEY` / `GOOGLE_API_KEY`, `GEMINI_MODEL`, `EMBEDDING_MODEL`).
+- `src/langchain_helper.py`: Lazy FAISS + Gemini RAG helpers and fallback logic.
+- `src/kb_faiss_builder.py`: Builds `faiss_kb_index/` from `knowledge_base/` and `knowledge_base/metadata.json`.
+- `src/kb_update_pipeline.py`: KB validation, prompt-injection quarantine, snapshotting, manifest tracking, and rollback CLI.
+- `tests/`: Automated `pytest` suite covering security, sentiment/escalation, ticketing, multimodal processing, and RAG/KB pipelines.
 
-- main.py: The main Streamlit application script.
-- langchain_helper.py: This has all the langchain code
-- requirements.txt: A list of required Python packages for the project.
-- .env: Configuration file for storing your Google API key.
+## Setup
+1. Create and activate a virtual environment:
+   ```bash
+   python -m venv .venv
+   # Windows PowerShell:
+   .\.venv\Scripts\Activate.ps1
+   ```
+2. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. Configure environment variables (copy `.env.example` to `.env`):
+   ```env
+   GEMINI_API_KEY=your_api_key_here
+   GEMINI_MODEL=gemini-3.5-flash-lite
+   EMBEDDING_MODEL=hkunlp/instructor-large
+   ```
+   *(Both `GEMINI_API_KEY` and `GOOGLE_API_KEY` are supported. Without an API key, the app runs in deterministic/KB fallback mode.)*
+
+## Usage
+- **Rebuild the KB FAISS index** (optional, prebuilt index exists in `faiss_kb_index/`):
+  ```bash
+  python src/kb_faiss_builder.py
+  ```
+- **Run the Streamlit app**:
+  ```bash
+  streamlit run src/main.py
+  ```
+
+## Running Tests
+```bash
+pytest -v
+```

@@ -1,5 +1,11 @@
 from datetime import datetime, time
+import re
 from typing import Dict, Any
+
+
+def _contains_term(text: str, term: str) -> bool:
+    """Match escalation phrases using word boundaries to prevent substring false positives."""
+    return bool(re.search(r"\b" + re.escape(term) + r"\b", text))
 
 
 class EscalationEngine:
@@ -59,7 +65,7 @@ class EscalationEngine:
         ]
 
         if any(
-            term in full_conversation
+            _contains_term(full_conversation, term)
             for term in account_compromise_terms
         ):
             reasons.append("Possible account compromise")
@@ -78,7 +84,7 @@ class EscalationEngine:
         ]
 
         if any(
-            term in full_conversation
+            _contains_term(full_conversation, term)
             for term in duplicate_payment_terms
         ):
             reasons.append("Possible duplicate payment")
@@ -100,7 +106,7 @@ class EscalationEngine:
         ]
 
         if any(
-            term in current_text
+            _contains_term(current_text, term)
             for term in legal_terms
         ):
             reasons.append(

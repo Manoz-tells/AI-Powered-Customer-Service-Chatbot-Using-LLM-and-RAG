@@ -5,10 +5,11 @@ from dotenv import load_dotenv
 
 from langchain_community.vectorstores import FAISS
 from langchain_community.document_loaders import CSVLoader
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.prompts import PromptTemplate
-from langchain_classic.chains import RetrievalQA
+from kb_faiss_builder import load_knowledge_base
+from llm_config import create_gemini_llm, get_embedding_model
+from local_kb_store import search_local_kb
 from prompt_injection_guard import PromptInjectionGuard
 
 
@@ -32,6 +33,34 @@ kb_vectordb_file_path = os.path.join(
     project_root,
     "faiss_kb_index"
 )
+
+_embeddings_cache = None
+
+
+def _extract_response_text(response) -> str:
+    """Normalize string or content-block list responses from an LLM."""
+    content = getattr(response, "content", response)
+    if isinstance(content, list):
+        return "".join(
+            block.get("text", "") if isinstance(block, dict) else str(block)
+            for block in content
+        ).strip()
+    return str(content).strip()
+
+
+def get_llm(temperature: float = 0.1):
+    """Return a lazily initialized Gemini chat model, or None if unconfigured."""
+    return create_gemini_llm(temperature=temperature)
+
+
+def get_embeddings():
+    """Return a lazily cached HuggingFace embeddings instance."""
+    global _embeddings_cache
+    if _embeddings_cache is None:
+        _embeddings_cache = HuggingFaceEmbeddings(
+            model_name=get_embedding_model()
+        )
+    return _embeddings_cache
 # ============================================================
 # KB METADATA VALIDATION
 # ============================================================
@@ -109,23 +138,30 @@ def is_document_metadata_valid(
 
     return True
 
-# ============================================================
-# GEMINI
-# ============================================================
+class _SimpleRetrievalQAChain:
+    """Lightweight RetrievalQA replacement using PromptTemplate and get_llm()."""
 
-llm = ChatGoogleGenerativeAI(
-    model="gemini-3.6-flash",
-    temperature=0.1
-)
+    def __init__(self, retriever, prompt: PromptTemplate):
+        self.retriever = retriever
+        self.prompt = prompt
 
+    def invoke(self, inputs: dict):
+        query = inputs.get("query", "")
+        docs = self.retriever.invoke(query)
+        llm = get_llm()
+        if llm is None:
+            fallback = build_kb_fallback_response(query=query, documents=docs)
+            fallback["error"] = "MISSING_API_KEY"
+            return fallback
 
-# ============================================================
-# EMBEDDINGS
-# ============================================================
-
-instructor_embeddings = HuggingFaceEmbeddings(
-    model_name="hkunlp/instructor-large"
-)
+        context = "\n\n".join(doc.page_content for doc in docs)
+        formatted_prompt = self.prompt.format(context=context, question=query)
+        response = llm.invoke(formatted_prompt)
+        return {
+            "query": query,
+            "result": _extract_response_text(response),
+            "source_documents": docs,
+        }
 
 
 # ============================================================
@@ -149,7 +185,7 @@ def create_vector_db():
 
     vectordb = FAISS.from_documents(
         documents=data,
-        embedding=instructor_embeddings
+        embedding=get_embeddings()
     )
 
     vectordb.save_local(
@@ -165,7 +201,7 @@ def get_kb_retriever():
 
     kb_vectordb = FAISS.load_local(
         kb_vectordb_file_path,
-        instructor_embeddings,
+        get_embeddings(),
         allow_dangerous_deserialization=True
     )
 
@@ -187,17 +223,38 @@ def retrieve_kb_documents(
     required_access_level="public"
 ):
 
-    kb_vectordb = FAISS.load_local(
-        kb_vectordb_file_path,
-        instructor_embeddings,
-        allow_dangerous_deserialization=True
-    )
+    if not os.path.exists(kb_vectordb_file_path):
+        return []
 
-    # Retrieve a larger candidate pool first.
-    candidate_documents = kb_vectordb.similarity_search(
-        query,
-        k=max(k * 2, 8)
-    )
+    candidate_k = max(k * 2, 8)
+    candidate_documents = None
+    index_faiss_file = os.path.join(kb_vectordb_file_path, "index.faiss")
+
+    if os.path.exists(index_faiss_file):
+        try:
+            import faiss  # noqa: F401
+
+            kb_vectordb = FAISS.load_local(
+                kb_vectordb_file_path,
+                get_embeddings(),
+                allow_dangerous_deserialization=True
+            )
+
+            # Retrieve a larger candidate pool first.
+            candidate_documents = kb_vectordb.similarity_search(
+                query,
+                k=candidate_k
+            )
+        except (ImportError, OSError):
+            candidate_documents = None
+
+    if candidate_documents is None:
+        candidate_documents = search_local_kb(
+            query=query,
+            index_dir=kb_vectordb_file_path,
+            k=candidate_k,
+            fallback_loader=load_knowledge_base,
+        )
 
     valid_documents = []
 
@@ -382,20 +439,10 @@ ANSWER:
         ]
     )
 
-
-    chain = RetrievalQA.from_chain_type(
-        llm=llm,
-        chain_type="stuff",
+    return _SimpleRetrievalQAChain(
         retriever=retriever,
-        input_key="query",
-        return_source_documents=True,
-        chain_type_kwargs={
-            "prompt": PROMPT
-        }
+        prompt=PROMPT
     )
-
-
-    return chain
 
 
 # ============================================================
@@ -518,15 +565,22 @@ ANSWER:
 
     try:
 
+        llm = get_llm()
+
+        if llm is None:
+            fallback_response = build_kb_fallback_response(
+                query=query,
+                documents=safe_documents
+            )
+            fallback_response["error"] = "MISSING_API_KEY"
+            fallback_response["blocked_sources"] = blocked_sources
+            return fallback_response
+
         response = llm.invoke(
             prompt
         )
 
-        answer = getattr(
-            response,
-            "content",
-            str(response)
-        )
+        answer = _extract_response_text(response)
 
         return {
             "result": answer,
@@ -611,7 +665,8 @@ def safe_invoke(
             }
         )
 
-        response["fallback"] = False
+        if "fallback" not in response:
+            response["fallback"] = False
 
         if "error" not in response:
 
@@ -691,7 +746,7 @@ def get_qa_chain():
 
     vectordb = FAISS.load_local(
         vectordb_file_path,
-        instructor_embeddings,
+        get_embeddings(),
         allow_dangerous_deserialization=True
     )
 
@@ -733,20 +788,10 @@ QUESTION:
         ]
     )
 
-
-    chain = RetrievalQA.from_chain_type(
-        llm=llm,
-        chain_type="stuff",
+    return _SimpleRetrievalQAChain(
         retriever=retriever,
-        input_key="query",
-        return_source_documents=True,
-        chain_type_kwargs={
-            "prompt": PROMPT
-        }
+        prompt=PROMPT
     )
-
-
-    return chain
 
 
 # ============================================================

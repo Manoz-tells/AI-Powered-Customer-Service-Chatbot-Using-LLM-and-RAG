@@ -104,18 +104,22 @@ class MultimodalProcessor:
             }
 
     def extract_pdf(self, file_path):
+        pdf_lib = None
         try:
-            import PyPDF2
+            import pypdf as pdf_lib
         except ImportError:
-            return {
-                "success": False,
-                "text": "",
-                "method": "pdf",
-                "error": "PyPDF2 is not installed."
-            }
+            try:
+                import PyPDF2 as pdf_lib
+            except ImportError:
+                return {
+                    "success": False,
+                    "text": "",
+                    "method": "pdf",
+                    "error": "pypdf or PyPDF2 is not installed."
+                }
 
         try:
-            reader = PyPDF2.PdfReader(file_path)
+            reader = pdf_lib.PdfReader(file_path)
             pages = []
 
             for page in reader.pages:

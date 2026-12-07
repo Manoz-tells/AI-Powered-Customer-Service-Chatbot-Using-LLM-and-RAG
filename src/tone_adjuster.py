@@ -1,7 +1,6 @@
-from typing import Dict
-from langchain_google_genai import ChatGoogleGenerativeAI
 from dotenv import load_dotenv
 
+from llm_config import create_gemini_llm
 from llm_safe_invoke import safe_llm_invoke
 
 
@@ -11,9 +10,7 @@ load_dotenv()
 class ToneAdjuster:
 
     def __init__(self):
-        self.llm = ChatGoogleGenerativeAI(
-            model="gemini-3.6-flash"
-        )
+        self.llm = create_gemini_llm(temperature=0.2)
 
     def adjust(
         self,
@@ -21,6 +18,9 @@ class ToneAdjuster:
         sentiment: str,
         confidence: float
     ) -> str:
+
+        if self.llm is None:
+            return response.strip()
 
         if confidence < 0.70:
             tone_instruction = """

@@ -11,9 +11,17 @@ from prompt_injection_guard import PromptInjectionGuard
 
 class KnowledgeBaseUpdatePipeline:
 
-    def __init__(self, kb_directory="knowledge_base"):
+    def __init__(self, kb_directory=None):
 
-        self.kb_directory = Path(kb_directory)
+        self.project_root = (
+            Path(__file__).resolve().parent.parent
+        )
+
+        self.kb_directory = (
+            Path(kb_directory)
+            if kb_directory is not None
+            else self.project_root / "knowledge_base"
+        )
 
         self.quarantine_directory = (
             self.kb_directory / "quarantine"
@@ -25,10 +33,6 @@ class KnowledgeBaseUpdatePipeline:
 
         self.manifest_file = (
             self.kb_directory / "manifest.txt"
-        )
-
-        self.project_root = (
-            Path(__file__).resolve().parent.parent
         )
 
         self.faiss_builder = (
@@ -108,15 +112,16 @@ class KnowledgeBaseUpdatePipeline:
     def discover_documents(self):
 
         documents = []
+        skip_files = {
+            self.manifest_file.name,
+            "metadata.json",
+        }
 
         for file_path in self.kb_directory.iterdir():
 
             if file_path.is_file():
 
-                if (
-                    file_path.name
-                    == self.manifest_file.name
-                ):
+                if file_path.name in skip_files:
                     continue
 
                 documents.append(file_path)
@@ -194,10 +199,15 @@ class KnowledgeBaseUpdatePipeline:
                         }
                     )
 
-            except Exception:
+            except Exception as error:
 
-                safe_documents.append(
-                    file_path
+                unsafe_documents.append(
+                    {
+                        "file": file_path,
+                        "patterns": [
+                            f"SCAN_ERROR: {error}"
+                        ]
+                    }
                 )
 
         return (
@@ -336,10 +346,12 @@ class KnowledgeBaseUpdatePipeline:
         new_files = []
         modified_files = []
         unchanged_files = []
+        current_filenames = set()
 
         for file_path in documents:
 
             filename = file_path.name
+            current_filenames.add(filename)
 
             current_hash = (
                 self.calculate_hash(
@@ -368,10 +380,17 @@ class KnowledgeBaseUpdatePipeline:
                     filename
                 )
 
+        deleted_files = sorted(
+            filename
+            for filename in previous_manifest
+            if filename not in current_filenames
+        )
+
         return (
             new_files,
             modified_files,
-            unchanged_files
+            unchanged_files,
+            deleted_files
         )
 
 
@@ -670,7 +689,8 @@ class KnowledgeBaseUpdatePipeline:
         (
             new_files,
             modified_files,
-            unchanged_files
+            unchanged_files,
+            deleted_files
         ) = self.detect_changes(
             safe_documents,
             previous_manifest
@@ -687,6 +707,7 @@ class KnowledgeBaseUpdatePipeline:
         kb_changed = bool(
             new_files
             or modified_files
+            or deleted_files
             or quarantined_invalid
             or quarantined_injection
         )
@@ -727,6 +748,9 @@ class KnowledgeBaseUpdatePipeline:
 
             "unchanged":
                 unchanged_files,
+
+            "deleted":
+                deleted_files,
 
             "snapshot":
                 snapshot.name,

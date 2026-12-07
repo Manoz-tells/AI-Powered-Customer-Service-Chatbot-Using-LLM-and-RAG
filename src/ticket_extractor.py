@@ -1,10 +1,10 @@
 import json
-import os
 import re
 from typing import Dict, Any, List
 
 from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
+
+from llm_config import create_gemini_llm
 
 
 load_dotenv()
@@ -13,11 +13,7 @@ load_dotenv()
 class TicketExtractor:
 
     def __init__(self):
-        self.llm = ChatGoogleGenerativeAI(
-            model="gemini-3.6-flash",
-            temperature=0,
-            google_api_key=os.environ["GEMINI_API_KEY"]
-        )
+        self.llm = create_gemini_llm(temperature=0.0)
 
     def _parse_response(
         self,
@@ -66,6 +62,87 @@ class TicketExtractor:
             for field in fields
         }
 
+    def _fallback_extract(
+        self,
+        message: str,
+        conversation_history: List[str] = None
+    ) -> Dict[str, Any]:
+        """Deterministic regex-based ticket field extraction fallback."""
+        recent_history = (conversation_history or [])[-10:]
+        combined = "\n".join(recent_history + [message or ""])
+
+        customer = None
+        name_patterns = [
+            r"\bmy\s+name\s+is\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?)",
+            r"\bi['’]?m\s+([A-Z][a-zA-Z]+)\b",
+            r"\bthis\s+is\s+([A-Z][a-zA-Z]+)\b",
+        ]
+        for pattern in name_patterns:
+            match = re.search(pattern, combined, re.IGNORECASE)
+            if match:
+                candidate = match.group(1).strip()
+                if candidate.lower() not in {"calling", "writing", "reaching", "having", "facing"}:
+                    customer = candidate.title() if candidate.islower() else candidate
+                    break
+
+        order = None
+        order_match = re.search(
+            r"\b(?:ORD[-_][A-Z0-9-]+|order(?:\s*(?:id|number|#))?[:#\s-]+([A-Z0-9-]{4,}))\b",
+            combined,
+            re.IGNORECASE,
+        )
+        if order_match:
+            order = order_match.group(1) or order_match.group(0)
+
+        product = None
+        product_patterns = [
+            r"\bproduct\s*:\s*([^\n.,;]+)",
+            r"\bfor\s+(?:the\s+|my\s+)?([A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+){0,3})\b",
+            r"\bmy\s+([A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+){1,3})\s+(?:was|is|has|stopped|won't|didn't)\b",
+        ]
+        for pattern in product_patterns:
+            match = re.search(pattern, combined)
+            if match:
+                candidate = match.group(1).strip()
+                if order and candidate.upper() == order.upper():
+                    continue
+                product = candidate
+                break
+
+        email_match = re.search(
+            r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+            combined,
+        )
+        phone_match = re.search(
+            r"(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)",
+            combined,
+        )
+        contact_details = (
+            email_match.group(0)
+            if email_match
+            else (phone_match.group(0).strip() if phone_match else None)
+        )
+
+        evidence = None
+        evidence_match = re.search(
+            r"([^.!?\n]*\b(?:invoice|receipt|screenshot|statement|pdf|photo|image|attachment)\b[^.!?\n]*)",
+            combined,
+            re.IGNORECASE,
+        )
+        if evidence_match:
+            evidence = evidence_match.group(1).strip()
+
+        issue = " ".join((message or "").split()).strip() or None
+
+        return {
+            "customer": customer,
+            "order": order,
+            "product": product,
+            "issue": issue,
+            "evidence": evidence,
+            "contact_details": contact_details,
+        }
+
     def extract(
         self,
         message: str,
@@ -74,6 +151,12 @@ class TicketExtractor:
 
         if conversation_history is None:
             conversation_history = []
+
+        if self.llm is None:
+            return self._fallback_extract(
+                message=message,
+                conversation_history=conversation_history
+            )
 
         recent_history = conversation_history[-10:]
 
@@ -110,23 +193,35 @@ CURRENT CUSTOMER MESSAGE:
 {message}
 """
 
-        response = self.llm.invoke(prompt)
+        try:
+            response = self.llm.invoke(prompt)
 
-        if isinstance(response.content, str):
+            if isinstance(response.content, str):
 
-            response_text = response.content
+                response_text = response.content
 
-        else:
+            else:
 
-            response_text = "".join(
-                block.get("text", "")
-                for block in response.content
-                if isinstance(block, dict)
+                response_text = "".join(
+                    block.get("text", "")
+                    for block in response.content
+                    if isinstance(block, dict)
+                )
+
+            parsed = self._parse_response(
+                response_text
             )
-
-        return self._parse_response(
-            response_text
-        )
+            if any(parsed.values()):
+                return parsed
+            return self._fallback_extract(
+                message=message,
+                conversation_history=conversation_history
+            )
+        except Exception:
+            return self._fallback_extract(
+                message=message,
+                conversation_history=conversation_history
+            )
 
 
 if __name__ == "__main__":
