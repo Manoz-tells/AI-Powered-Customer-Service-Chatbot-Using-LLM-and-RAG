@@ -40,7 +40,7 @@ class SentimentAnalyzer:
         )
 
         # ----------------------------------------------------
-        # URGENT
+        # URGENT (Multilingual)
         # ----------------------------------------------------
 
         urgent_patterns = [
@@ -51,7 +51,19 @@ class SentimentAnalyzer:
             r"\bemergency\b",
             r"\bright now\b",
             r"\bcritical\b",
-            r"\btime[- ]critical\b"
+            r"\btime[- ]critical\b",
+            r"\bjaldi\b",
+            r"\bturant\b",
+            r"\babhi\b",
+            r"\burgente\b",
+            r"\binmediatamente\b",
+            r"\bahora mismo\b",
+            r"\bimm[eé]diatement\b",
+            r"\bdringend\b",
+            r"\bsofort\b",
+            r"तुरंत",
+            r"जल्दी",
+            r"अभी",
         ]
 
         if any(
@@ -69,23 +81,55 @@ class SentimentAnalyzer:
             }
 
         # ----------------------------------------------------
-        # SARCASM
+        # SARCASM (Multilingual, context-aware)
         # ----------------------------------------------------
 
-        sarcastic_patterns = [
+        strong_sarcastic_patterns = [
             r"yeah right",
-            r"great job",
             r"thanks for nothing",
             r"what a surprise",
-            r"brilliant",
-            r"nice job",
-            r"wow.*great"
+            r"just what i needed",
+            r"oh great.*another",
+            r"wow.*great",
+            r"claro que s[ií]",
+            r"gracias por nada",
+            r"merci pour rien",
+            r"wah kya baat",
+            r"/s\b",
         ]
 
-        if any(
+        ambiguous_praise_patterns = [
+            r"\bgreat job\b",
+            r"\bbrilliant\b",
+            r"\bnice job\b",
+        ]
+
+        negative_context_cues = [
+            r"\bstill\b",
+            r"\bbroken\b",
+            r"\bfailed\b",
+            r"\bnothing\b",
+            r"\bworst\b",
+            r"\bagain\b",
+            r"\berror\b",
+            r"\bissue\b",
+            r"\bproblem\b",
+            r"\bwait",
+            r"\bcharged\b",
+            r"\bnot\b",
+            r"\bnahi\b",
+        ]
+
+        is_strong_sarcasm = any(
             re.search(pattern, text)
-            for pattern in sarcastic_patterns
-        ):
+            for pattern in strong_sarcastic_patterns
+        )
+        is_contextual_sarcasm = (
+            any(re.search(pattern, text) for pattern in ambiguous_praise_patterns)
+            and any(re.search(cue, combined_text) for cue in negative_context_cues)
+        )
+
+        if is_strong_sarcasm or is_contextual_sarcasm:
 
             return {
                 "sentiment": "sarcastic",
@@ -97,7 +141,7 @@ class SentimentAnalyzer:
             }
 
         # ----------------------------------------------------
-        # FRUSTRATED
+        # FRUSTRATED (Multilingual)
         # ----------------------------------------------------
 
         frustrated_patterns = [
@@ -114,7 +158,16 @@ class SentimentAnalyzer:
             r"\bstill hasn't\b",
             r"\bnot fixed\b",
             r"\bhow many times\b",
-            r"\balready contacted\b"
+            r"\balready contacted\b",
+            r"\bpareshan\b",
+            r"\bbekaar\b",
+            r"\bkitni baar\b",
+            r"\bfrustrado\b",
+            r"\bmolesto\b",
+            r"\bfrustr[eé]\b",
+            r"\bfrustriert\b",
+            r"परेशान",
+            r"बेकार",
         ]
 
         if any(
@@ -132,7 +185,7 @@ class SentimentAnalyzer:
             }
 
         # ----------------------------------------------------
-        # NEGATIVE
+        # NEGATIVE (Multilingual)
         # ----------------------------------------------------
 
         negative_patterns = [
@@ -147,7 +200,21 @@ class SentimentAnalyzer:
             r"\bdisappointed\b",
             r"\bunauthorized\b",
             r"\bcharged twice\b",
-            r"\bcharged again\b"
+            r"\bcharged again\b",
+            r"\bbilled twice\b",
+            r"\bdouble charged\b",
+            r"\bdikkat\b",
+            r"\bgalat\b",
+            r"\bnahi aaya\b",
+            r"\bnahi chala\b",
+            r"\bproblema\b",
+            r"\bcobrado dos veces\b",
+            r"\bprobl[eè]me\b",
+            r"\bfactur[eé] deux fois\b",
+            r"\bfehler\b",
+            r"\bdoppelt\b",
+            r"समस्या",
+            r"गलत",
         ]
 
         if any(
@@ -165,7 +232,7 @@ class SentimentAnalyzer:
             }
 
         # ----------------------------------------------------
-        # POSITIVE
+        # POSITIVE (Multilingual)
         # ----------------------------------------------------
 
         positive_patterns = [
@@ -177,7 +244,20 @@ class SentimentAnalyzer:
             r"\bawesome\b",
             r"\bhelpful\b",
             r"\bappreciate\b",
-            r"\bgood job\b"
+            r"\bgood job\b",
+            r"\bbrilliant\b",
+            r"\bnice job\b",
+            r"\bdhanyawad\b",
+            r"\bshukriya\b",
+            r"\bbahut achha\b",
+            r"\bgracias\b",
+            r"\bexcelente\b",
+            r"\bmerci\b",
+            r"\bparfait\b",
+            r"\bdanke\b",
+            r"\bausgezeichnet\b",
+            r"धन्यवाद",
+            r"शुक्रिया",
         ]
 
         if any(
@@ -243,10 +323,11 @@ class SentimentAnalyzer:
             history_text = "No previous conversation."
 
         prompt = f"""
-You are a customer service sentiment classifier.
+You are a multilingual customer service sentiment classifier.
 
 Analyze the customer's CURRENT message together with the recent
-CONVERSATION HISTORY.
+CONVERSATION HISTORY in any language (including English, Hindi, Hinglish,
+Spanish, French, German, or mixed-language messages).
 
 Classify the overall customer state into EXACTLY ONE category:
 
@@ -380,6 +461,8 @@ CURRENT MESSAGE:
                 or "quota" in error_text
                 or "503" in error_text
                 or "unavailable" in error_text
+                or "404" in error_text
+                or "not_found" in error_text
             ):
 
                 fallback_result = (

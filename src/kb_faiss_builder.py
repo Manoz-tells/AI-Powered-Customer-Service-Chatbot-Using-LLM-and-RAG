@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -25,27 +26,41 @@ DEFAULT_METADATA = {
 }
 
 
-def load_metadata():
-    if not METADATA_FILE.exists():
+def load_metadata(kb_dir=None):
+    metadata_file = (Path(kb_dir) / "metadata.json") if kb_dir else METADATA_FILE
+    if not metadata_file.exists():
         print("[ERROR] metadata.json not found.")
         return {}
 
     try:
-        with open(METADATA_FILE, "r", encoding="utf-8") as file:
+        with open(metadata_file, "r", encoding="utf-8") as file:
             return json.load(file)
     except Exception as error:
         print(f"[ERROR] Could not load metadata.json: {error}")
         return {}
 
 
-def load_knowledge_base():
-    metadata_map = load_metadata()
+def _read_document_text(file_path: Path) -> str:
+    suffix = file_path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(str(file_path))
+            return "\n".join(page.extract_text() or "" for page in reader.pages).strip()
+        except Exception:
+            return ""
+    return file_path.read_text(encoding="utf-8", errors="ignore").strip()
+
+
+def load_knowledge_base(kb_dir=None):
+    target_kb_dir = Path(kb_dir) if kb_dir else KB_DIR
+    metadata_map = load_metadata(target_kb_dir)
 
     documents = []
 
     kb_files = sorted(
-        p for p in KB_DIR.iterdir()
-        if p.is_file() and p.suffix.lower() in {".txt", ".md"}
+        p for p in target_kb_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in {".txt", ".md", ".csv", ".pdf"}
     )
 
     for file_path in kb_files:
@@ -54,7 +69,7 @@ def load_knowledge_base():
         filename = file_path.name
 
         try:
-            content = file_path.read_text(encoding="utf-8").strip()
+            content = _read_document_text(file_path)
 
             if not content:
                 print(f"[SKIP] Empty file: {filename}")
@@ -92,14 +107,16 @@ def load_knowledge_base():
     return documents
 
 
-def build_faiss_index():
-    documents = load_knowledge_base()
+def build_faiss_index(kb_dir=None, index_dir=None):
+    target_kb_dir = Path(kb_dir) if kb_dir else KB_DIR
+    target_index_dir = Path(index_dir) if index_dir else INDEX_DIR
+    documents = load_knowledge_base(target_kb_dir)
 
     if not documents:
         print("[ERROR] No knowledge-base documents found.")
         return
 
-    local_index_file = build_local_kb_index(documents, INDEX_DIR)
+    local_index_file = build_local_kb_index(documents, target_index_dir)
     print(f"\n[SUCCESS] Local KB index saved: {local_index_file}")
 
     print(f"\nBuilding FAISS index from {len(documents)} documents...")
@@ -116,10 +133,10 @@ def build_faiss_index():
             embeddings
         )
 
-        vectorstore.save_local(str(INDEX_DIR))
+        vectorstore.save_local(str(target_index_dir))
 
         print("\n[SUCCESS] FAISS knowledge-base index created.")
-        print(f"Index location: {INDEX_DIR}")
+        print(f"Index location: {target_index_dir}")
     except (ImportError, OSError) as error:
         print(
             f"[INFO] FAISS native library unavailable ({error}); "
@@ -133,4 +150,8 @@ def build_faiss_index():
 
 
 if __name__ == "__main__":
-    build_faiss_index()
+    parser = argparse.ArgumentParser(description="Build KB FAISS and Local Index")
+    parser.add_argument("--kb-dir", type=str, default=None)
+    parser.add_argument("--index-dir", type=str, default=None)
+    args = parser.parse_args()
+    build_faiss_index(kb_dir=args.kb_dir, index_dir=args.index_dir)

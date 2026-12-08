@@ -1,10 +1,62 @@
+from pathlib import Path
+
+
 class EvidenceQualityChecker:
     """
     Checks whether extracted evidence is usable and whether
-    the extracted text contains enough information for verification.
+    the image/text quality meets verification thresholds.
     """
 
     MIN_TEXT_LENGTH = 10
+    MIN_IMAGE_EDGE_STDDEV = 8.0
+    MIN_IMAGE_WIDTH = 100
+    MIN_IMAGE_HEIGHT = 100
+    MIN_OCR_CONFIDENCE = 50.0
+
+    def check_image_quality(self, file_path):
+        """Inspect image resolution and edge sharpness to catch blurred or blank images."""
+        if not file_path:
+            return {"quality": "GOOD", "usable": True, "reason": "NO_IMAGE_PATH"}
+
+        path = Path(file_path)
+        if not path.exists() or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+            return {"quality": "GOOD", "usable": True, "reason": "NON_IMAGE_FILE"}
+
+        try:
+            from PIL import Image, ImageFilter, ImageStat
+
+            with Image.open(path) as img:
+                width, height = img.size
+                if width < self.MIN_IMAGE_WIDTH or height < self.MIN_IMAGE_HEIGHT:
+                    return {
+                        "quality": "LOW",
+                        "usable": False,
+                        "reason": "IMAGE_RESOLUTION_TOO_LOW",
+                        "dimensions": (width, height),
+                    }
+
+                gray = img.convert("L")
+                edges = gray.filter(ImageFilter.FIND_EDGES)
+                edge_stddev = ImageStat.Stat(edges).stddev[0]
+
+                if edge_stddev < self.MIN_IMAGE_EDGE_STDDEV:
+                    return {
+                        "quality": "LOW",
+                        "usable": False,
+                        "reason": "IMAGE_TOO_BLURRY",
+                        "edge_sharpness": round(edge_stddev, 2),
+                    }
+
+                return {
+                    "quality": "GOOD",
+                    "usable": True,
+                    "reason": "IMAGE_QUALITY_OK",
+                    "edge_sharpness": round(edge_stddev, 2),
+                }
+        except ImportError:
+            return {"quality": "GOOD", "usable": True, "reason": "PILLOW_UNAVAILABLE"}
+        except Exception:
+            return {"quality": "LOW", "usable": False, "reason": "IMAGE_UNREADABLE"}
 
     def check_text_quality(self, text):
         if not text or not text.strip():
@@ -23,8 +75,6 @@ class EvidenceQualityChecker:
                 "reason": "TEXT_TOO_SHORT"
             }
 
-        # Very little alphanumeric content usually indicates
-        # a blurred, corrupted, or otherwise unreadable file.
         alphanumeric_count = sum(
             character.isalnum()
             for character in cleaned_text
@@ -71,7 +121,25 @@ class EvidenceQualityChecker:
             "evidence_count": evidence_count
         }
 
-    def check(self, text, evidence):
+    def check(self, text, evidence, file_path=None, ocr_confidence=None):
+        if file_path is not None:
+            image_result = self.check_image_quality(file_path)
+            if not image_result["usable"]:
+                return {
+                    "quality": "LOW",
+                    "usable": False,
+                    "reason": image_result["reason"],
+                    "image_check": image_result,
+                }
+
+        if ocr_confidence is not None and float(ocr_confidence) < self.MIN_OCR_CONFIDENCE:
+            return {
+                "quality": "LOW",
+                "usable": False,
+                "reason": "LOW_OCR_CONFIDENCE",
+                "ocr_confidence": float(ocr_confidence),
+            }
+
         text_result = self.check_text_quality(text)
         evidence_result = self.check_evidence(evidence)
 

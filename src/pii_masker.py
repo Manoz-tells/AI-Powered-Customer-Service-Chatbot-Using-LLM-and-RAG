@@ -15,9 +15,19 @@ class PIIMasker:
         )
 
     def mask_phone(self, text):
+        date_pattern = re.compile(
+            r"\b(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b"
+        )
+
+        def _replace_if_not_date(match):
+            token = match.group(0)
+            if date_pattern.fullmatch(token.strip()):
+                return token
+            return "[PHONE_MASKED]"
+
         return re.sub(
             r"(?<!\d)(?:\+?\d[\d\s().-]{8,}\d)(?!\d)",
-            "[PHONE_MASKED]",
+            _replace_if_not_date,
             text
         )
 

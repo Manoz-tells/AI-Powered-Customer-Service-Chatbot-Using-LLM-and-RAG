@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 
 class SLAManager:
@@ -11,7 +11,8 @@ class SLAManager:
         business_start_hour: int = 9,
         business_end_hour: int = 18,
         weekends: List[int] = None,
-        holidays: List[str] = None
+        holidays: List[str] = None,
+        priority_sla_minutes: Optional[Dict[str, int]] = None
     ):
         self.sla_minutes = sla_minutes
         self.warning_percentage = warning_percentage
@@ -20,7 +21,7 @@ class SLAManager:
 
         # Monday = 0, Sunday = 6
         self.weekends = (
-            weekends
+            list(weekends)
             if weekends is not None
             else [5, 6]
         )
@@ -30,6 +31,51 @@ class SLAManager:
             if holidays is not None
             else []
         )
+
+        self.priority_sla_minutes = (
+            dict(priority_sla_minutes)
+            if priority_sla_minutes is not None
+            else {}
+        )
+
+    def update_config(
+        self,
+        sla_minutes: Optional[int] = None,
+        warning_percentage: Optional[float] = None,
+        business_start_hour: Optional[int] = None,
+        business_end_hour: Optional[int] = None,
+        weekends: Optional[List[int]] = None,
+        holidays: Optional[List[str]] = None,
+        priority_sla_minutes: Optional[Dict[str, int]] = None
+    ) -> Dict[str, Any]:
+        """Update SLA configuration dynamically at runtime."""
+        if sla_minutes is not None:
+            self.sla_minutes = sla_minutes
+        if warning_percentage is not None:
+            self.warning_percentage = warning_percentage
+        if business_start_hour is not None:
+            self.business_start_hour = business_start_hour
+        if business_end_hour is not None:
+            self.business_end_hour = business_end_hour
+        if weekends is not None:
+            self.weekends = list(weekends)
+        if holidays is not None:
+            self.holidays = set(holidays)
+        if priority_sla_minutes is not None:
+            self.priority_sla_minutes = dict(priority_sla_minutes)
+
+        return {
+            "sla_minutes": self.sla_minutes,
+            "warning_percentage": self.warning_percentage,
+            "business_start_hour": self.business_start_hour,
+            "business_end_hour": self.business_end_hour,
+            "weekends": self.weekends,
+            "holidays": sorted(self.holidays),
+            "priority_sla_minutes": self.priority_sla_minutes,
+        }
+
+    def add_holiday(self, holiday_date: str) -> None:
+        self.holidays.add(holiday_date)
 
     def _is_working_day(self, current_time: datetime) -> bool:
 
@@ -62,9 +108,9 @@ class SLAManager:
             return 0
 
         total_minutes = 0
-        cursor = start_time.replace(second=0, microsecond=0)
+        cursor = start_time
 
-        while cursor < current_time:
+        while cursor + timedelta(minutes=1) <= current_time:
 
             if (
                 self._is_working_day(cursor)
@@ -79,8 +125,16 @@ class SLAManager:
     def check_sla(
         self,
         start_time: datetime,
-        current_time: datetime
+        current_time: datetime,
+        priority: Optional[str] = None
     ) -> Dict[str, Any]:
+
+        target_minutes = self.sla_minutes
+        if priority and self.priority_sla_minutes:
+            target_minutes = self.priority_sla_minutes.get(
+                priority.lower(),
+                self.sla_minutes
+            )
 
         elapsed_minutes = self._calculate_working_minutes(
             start_time,
@@ -88,15 +142,15 @@ class SLAManager:
         )
 
         warning_threshold = (
-            self.sla_minutes * self.warning_percentage
+            target_minutes * self.warning_percentage
         )
 
         warning = (
             elapsed_minutes >= warning_threshold
-            and elapsed_minutes < self.sla_minutes
+            and elapsed_minutes < target_minutes
         )
 
-        breached = elapsed_minutes >= self.sla_minutes
+        breached = elapsed_minutes >= target_minutes
 
         if breached:
             status = "breached"
@@ -106,12 +160,13 @@ class SLAManager:
             status = "within_sla"
 
         return {
-            "sla_minutes": self.sla_minutes,
+            "sla_minutes": target_minutes,
             "elapsed_working_minutes": elapsed_minutes,
             "warning_threshold_minutes": warning_threshold,
             "warning": warning,
             "breached": breached,
-            "status": status
+            "status": status,
+            "auto_escalated": breached,
         }
 
 

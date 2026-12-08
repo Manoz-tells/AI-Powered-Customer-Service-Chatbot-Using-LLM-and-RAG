@@ -152,6 +152,7 @@ def search_local_kb(
     index_dir: Path | str,
     k: int = 8,
     fallback_loader: Optional[Callable[[], list[Document]]] = None,
+    min_score: float = 0.0,
 ) -> list[Document]:
     """Search the local KB index using Gemini vector cosine similarity or lexical fallback."""
     docs, embeddings = load_local_kb_documents(index_dir)
@@ -173,11 +174,17 @@ def search_local_kb(
             denom = np.where(d_norms * q_norm == 0, 1.0, d_norms * q_norm)
             sims = (doc_matrix @ q_vec) / denom
             ranked_indices = np.argsort(-sims)[:k]
-            return [docs[int(i)] for i in ranked_indices]
+            return [
+                docs[int(i)]
+                for i in ranked_indices
+                if float(sims[int(i)]) >= min_score
+            ]
 
-    scored = sorted(
-        docs,
-        key=lambda doc: _lexical_score(query, doc.page_content),
-        reverse=True,
-    )
-    return scored[:k]
+    scored_pairs = [
+        (_lexical_score(query, doc.page_content), doc)
+        for doc in docs
+    ]
+    scored_pairs.sort(key=lambda pair: pair[0], reverse=True)
+    if min_score > 0.0:
+        scored_pairs = [pair for pair in scored_pairs if pair[0] >= min_score]
+    return [doc for _, doc in scored_pairs[:k]]

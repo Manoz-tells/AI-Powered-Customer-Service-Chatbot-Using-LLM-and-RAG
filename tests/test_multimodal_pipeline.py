@@ -121,3 +121,40 @@ def test_multimodal_queue_execution_persistence_and_restore(tmp_path):
     # restore_job must not overwrite an existing in-memory completed job
     queue.restore_job({"job_id": job_id, "status": "queued", "result": None})
     assert queue.get_status(job_id)["status"] == "completed"
+
+
+def test_multimodal_currency_normalization_date_conflict_and_timeout_masking(tmp_path):
+    comparator = EvidenceComparator()
+    evidence = {
+        "order_ids": ["ORD-12345"],
+        "dates": ["05/10/2026"],
+        "amounts": ["₹1499"],
+        "product_names": ["Wireless Earbuds"],
+        "error_codes": ["ERR-402"],
+    }
+    # Equivalent currency formatting must MATCH, not conflict
+    matched = comparator.compare("Order ORD-12345 paid Rs. 1499.00 on 05/10/2026 ERR-402", evidence)
+    assert matched["status"] == "EVIDENCE_MATCHED"
+
+    # Mismatched date and error code must detect conflict
+    date_conflict = comparator.compare("Order ORD-12345 on 01/01/2026 had ERR-999", evidence)
+    assert date_conflict["status"] == "CONFLICT_DETECTED"
+
+    # Slow processor triggers 30s (configurable) timeout -> queued, and PII is masked on disk
+    store_file = tmp_path / "jobs_masked.json"
+    queue = MultimodalQueue(job_store_file=store_file)
+
+    class SlowProcessor:
+        def process(self, fp):
+            time.sleep(0.25)
+            return {"success": True, "text": "Contact bob@example.com", "evidence": {"order_ids": ["ORD-1"]}}
+
+    res = queue.process_with_timeout(SlowProcessor(), str(tmp_path / "dummy.txt"), timeout_seconds=0.05, session_id="sess_1")
+    assert res["timed_out"] is True
+    assert res["queued"] is True
+
+    time.sleep(0.35)
+    persisted = json.loads(store_file.read_text(encoding="utf-8"))
+    job_payload = persisted[res["job_id"]]
+    assert "bob@example.com" not in json.dumps(job_payload)
+    assert "[EMAIL_MASKED]" in json.dumps(job_payload)

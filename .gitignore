@@ -6,4 +6,7 @@ faiss_index/
 .r5_*
 .pytest_cache/
 multimodal_jobs.json
-faiss_kb_index/local_kb_index.json
+sessions/
+monitoring_logs.jsonl
+knowledge_base/versions/*
+!knowledge_base/versions/.gitkeep

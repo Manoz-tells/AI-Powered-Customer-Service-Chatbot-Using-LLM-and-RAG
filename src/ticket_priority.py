@@ -9,7 +9,8 @@ class TicketPriorityCalculator:
         sentiment: str,
         waiting_minutes: int,
         customer_impact: str,
-        sla_breached: bool = False
+        sla_breached: bool = False,
+        sla_warning: bool = False
     ) -> Dict[str, Any]:
 
         score = 0
@@ -69,6 +70,9 @@ class TicketPriorityCalculator:
         if sla_breached:
             score += 4
             reasons.append("SLA breached")
+        elif sla_warning:
+            score += 2
+            reasons.append("SLA warning (75% consumed)")
 
         if score >= 12:
             priority = "critical"

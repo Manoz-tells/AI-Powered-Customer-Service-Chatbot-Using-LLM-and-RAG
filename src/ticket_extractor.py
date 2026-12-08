@@ -86,17 +86,31 @@ class TicketExtractor:
                     break
 
         order = None
-        order_match = re.search(
+        order_stop_words = {
+            "FAILED", "PLEASE", "TODAY", "ISSUE", "STATUS",
+            "DETAILS", "CONFIRMED", "CANCELLED", "CANCELED", "AGAIN"
+        }
+        for order_match in re.finditer(
             r"\b(?:ORD[-_][A-Z0-9-]+|order(?:\s*(?:id|number|#))?[:#\s-]+([A-Z0-9-]{4,}))\b",
             combined,
             re.IGNORECASE,
-        )
-        if order_match:
-            order = order_match.group(1) or order_match.group(0)
+        ):
+            candidate = order_match.group(1) or order_match.group(0)
+            if candidate.upper() in order_stop_words:
+                continue
+            if not any(ch.isdigit() for ch in candidate):
+                continue
+            order = candidate
+            break
 
         product = None
+        product_stop_words = {
+            "monday", "tuesday", "wednesday", "thursday",
+            "friday", "saturday", "sunday", "today", "tomorrow", "yesterday"
+        }
         product_patterns = [
             r"\bproduct\s*:\s*([^\n.,;]+)",
+            r"\bitem\s*:\s*([^\n.,;]+)",
             r"\bfor\s+(?:the\s+|my\s+)?([A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+){0,3})\b",
             r"\bmy\s+([A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+){1,3})\s+(?:was|is|has|stopped|won't|didn't)\b",
         ]
@@ -105,6 +119,10 @@ class TicketExtractor:
             if match:
                 candidate = match.group(1).strip()
                 if order and candidate.upper() == order.upper():
+                    continue
+                if candidate.lower() in product_stop_words:
+                    continue
+                if customer and candidate.lower() == customer.lower():
                     continue
                 product = candidate
                 break
@@ -132,7 +150,17 @@ class TicketExtractor:
         if evidence_match:
             evidence = evidence_match.group(1).strip()
 
-        issue = " ".join((message or "").split()).strip() or None
+        cleaned_msg = " ".join((message or "").split()).strip()
+        is_contact_only = bool(
+            cleaned_msg
+            and (email_match or phone_match)
+            and len(cleaned_msg.split()) <= 5
+            and recent_history
+        )
+        if is_contact_only:
+            issue = " ".join(str(recent_history[0]).split()).strip() or cleaned_msg
+        else:
+            issue = cleaned_msg or None
 
         return {
             "customer": customer,

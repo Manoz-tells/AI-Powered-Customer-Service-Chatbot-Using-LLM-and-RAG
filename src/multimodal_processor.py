@@ -59,6 +59,23 @@ class MultimodalProcessor:
                 "size_mb": round(file_size / (1024 * 1024), 2)
             }
 
+        # Magic-byte header check to reject spoofed/unsafe binaries
+        try:
+            with open(path, "rb") as fh:
+                header = fh.read(16)
+            if extension == ".pdf" and not header.startswith(b"%PDF"):
+                return {"valid": False, "reason": "INVALID_PDF_HEADER"}
+            if extension == ".png" and not header.startswith(b"\x89PNG"):
+                return {"valid": False, "reason": "INVALID_IMAGE_HEADER"}
+            if extension in {".jpg", ".jpeg"} and not header.startswith(b"\xff\xd8\xff"):
+                return {"valid": False, "reason": "INVALID_IMAGE_HEADER"}
+            if extension == ".webp" and not header.startswith(b"RIFF"):
+                return {"valid": False, "reason": "INVALID_IMAGE_HEADER"}
+            if extension == ".txt" and b"\x00" in header:
+                return {"valid": False, "reason": "UNSAFE_BINARY_CONTENT"}
+        except OSError:
+            return {"valid": False, "reason": "FILE_UNREADABLE"}
+
         return {
             "valid": True,
             "file_name": path.name,
@@ -221,16 +238,22 @@ class MultimodalProcessor:
                 "error_codes": []
             }
 
-        order_ids = re.findall(
-            r"\b(?:order[\s_-]*id|order)"
-            r"[\s:#-]*([A-Z0-9-]{4,})\b",
+        raw_order_ids = re.findall(
+            r"\b(?:order[\s_-]*id|order)[\s:#-]*([A-Z0-9-]{4,})\b|\b(ORD[-_][A-Z0-9-]{3,})\b",
             text,
             re.IGNORECASE
         )
+        order_ids = []
+        stop_words = {"confirmed", "cancelled", "canceled", "failed", "today", "please"}
+        for g1, g2 in raw_order_ids:
+            val = g1 or g2
+            if val and val.lower() not in stop_words and val not in order_ids:
+                order_ids.append(val)
 
         dates = re.findall(
-            r"\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b",
-            text
+            r"\b(?:\d{1,4}[/-]\d{1,2}[/-]\d{1,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})\b",
+            text,
+            re.IGNORECASE
         )
 
         amounts = re.findall(
@@ -241,14 +264,16 @@ class MultimodalProcessor:
         )
 
         error_codes = re.findall(
-            r"\b(?:error[\s_-]*code|err)"
-            r"[\s:_-]*([A-Z0-9-]{2,})\b",
+            r"\b(?:error[\s_-]*code|err)[\s:_-]*([A-Z0-9-]{2,})\b",
             text,
             re.IGNORECASE
         )
+        for standalone_err in re.findall(r"\b(ERR[-_]\d{2,})\b", text, re.IGNORECASE):
+            if standalone_err not in error_codes:
+                error_codes.append(standalone_err)
 
         product_names = re.findall(
-            r"\bproduct\s*:\s*(.+?)(?=\n|$)",
+            r"\b(?:product|item)\s*:\s*(.+?)(?=\n|$)",
             text,
             re.IGNORECASE
         )

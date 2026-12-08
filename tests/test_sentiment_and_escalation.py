@@ -136,3 +136,43 @@ def test_escalation_engine_conditions_and_record():
     assert record["escalated"] is True
     assert record["record"]["queue"] == "on-call"
     assert "Previous message Current" == record["record"]["conversation_summary"]
+
+
+def test_repeated_negative_weekend_and_next_working_day_escalation():
+    from datetime import date
+    engine = EscalationEngine(holidays={date(2026, 12, 25)}, repeated_negative_limit=3)
+
+    # 1. Repeated negative messages trigger escalation during business hours
+    rep = engine.evaluate(
+        message="This is still not working.",
+        sentiment="negative",
+        confidence=0.85,
+        conversation_start=datetime(2026, 12, 7, 10, 0),
+        current_time=datetime(2026, 12, 7, 10, 5),
+        conversation_history=["I have a problem with billing.", "Still wrong amount!"],
+    )
+    assert rep["escalate"] is True
+    assert "repeated_negative" in rep["conditions"]
+
+    # 2. Normal complaint outside business hours -> scheduled for next working day
+    after_hours_normal = engine.evaluate(
+        message="My invoice has a minor issue.",
+        sentiment="negative",
+        confidence=0.80,
+        conversation_start=datetime(2026, 12, 11, 20, 0),  # Friday 20:00
+        current_time=datetime(2026, 12, 11, 20, 5),
+    )
+    assert after_hours_normal["escalate"] is False
+    assert after_hours_normal["queue"] == "next-working-day"
+    assert after_hours_normal["scheduled_for"].startswith("2026-12-14T09:00:00")
+
+    # 3. Weekend urgent complaint -> on-call queue
+    weekend_urgent = engine.evaluate(
+        message="Urgent problem on Saturday!",
+        sentiment="urgent",
+        confidence=0.90,
+        conversation_start=datetime(2026, 12, 12, 11, 0),  # Saturday 11:00
+        current_time=datetime(2026, 12, 12, 11, 5),
+    )
+    assert weekend_urgent["escalate"] is True
+    assert weekend_urgent["queue"] == "on-call"

@@ -1,0 +1,10 @@
+Customer Support Frequently Asked Questions (FAQ)
+
+Q: What are standard customer support business hours?
+A: Standard support hours are Monday to Friday, 09:00 to 18:00, excluding public holidays. Urgent or high-risk issues outside business hours are routed to the on-call queue, while normal complaints are scheduled for the next working day.
+
+Q: How do I track or verify my order?
+A: Provide your Order ID (e.g., ORD-12345) or upload your PDF/image invoice or receipt so our system can verify order details automatically.
+
+Q: How long is my chat session kept active?
+A: Active chat sessions remain open for 30 minutes of inactivity. If you return within 24 hours, your conversation summary is restored automatically.

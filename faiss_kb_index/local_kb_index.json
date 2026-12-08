@@ -1,0 +1,122 @@
+{
+    "embedding_model":  "lexical",
+    "documents":  [
+                      {
+                          "page_content":  "Internal Admin Escalation SOP (Restricted - Admin Only)\n\nFor confirmed account compromise or legal threats, administrators must immediately freeze active sessions, revoke API tokens, and assign a Critical priority ticket to the Security \u0026 Legal Escalation desk.\nDuplicate payment overrides above Rs 10000 require dual admin approval in the billing console.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "admin_sop",
+                                           "product":  "security",
+                                           "region":  "global",
+                                           "access_level":  "admin",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "admin_escalation_sop.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Support Frequently Asked Questions (FAQ)\n\nQ: What are standard customer support business hours?\nA: Standard support hours are Monday to Friday, 09:00 to 18:00, excluding public holidays. Urgent or high-risk issues outside business hours are routed to the on-call queue, while normal complaints are scheduled for the next working day.\n\nQ: How do I track or verify my order?\nA: Provide your Order ID (e.g., ORD-12345) or upload your PDF/image invoice or receipt so our system can verify order details automatically.\n\nQ: How long is my chat session kept active?\nA: Active chat sessions remain open for 30 minutes of inactivity. If you return within 24 hours, your conversation summary is restored automatically.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "faq",
+                                           "product":  "all",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "customer_faq.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Refund Policy (Version 0.9 - Expired)\n\nUnder the legacy 2025 policy, refund requests required manual supervisor sign-off and were processed within 10 to 14 business days.\nDuplicate payment disputes required a physical bank statement submitted via email within 7 days of transaction.\nStandard returns were eligible within 14 days of delivery.",
+                          "metadata":  {
+                                           "version":  "0.9",
+                                           "policy_group":  "refund_policy",
+                                           "product":  "payments",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2025-01-01",
+                                           "expiry_date":  "2025-12-31",
+                                           "source":  "expired_refund_policy.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Refund Policy (Version 3.0 - Future Scheduled)\n\nEffective 2027, automated instant refunds apply to verified duplicate payments under Rs 5000 without manual ticket escalation.\nStandard return windows will expand to 45 days for loyalty members.",
+                          "metadata":  {
+                                           "version":  "3.0",
+                                           "policy_group":  "refund_policy",
+                                           "product":  "payments",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2027-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "future_refund_policy.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Product Documentation Guide\n\n1. Pro Cloud Plan (Product Code: PRD-CLOUD-01):\n   Includes 1 TB cloud backup, priority 24x7 support, and automated invoice billing. Monthly subscription is Rs 1499.\n2. Wireless Earbuds Pro (Product Code: PRD-EAR-02):\n   Bluetooth 5.3 active noise-cancelling earbuds with 1-year hardware warranty and USB-C fast charging.\n3. Smart Home Hub (Product Code: PRD-HUB-03):\n   Wi-Fi 6 and Zigbee smart controller compatible with iOS and Android companion apps.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "product_docs",
+                                           "product":  "all",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "product_guide.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Refund Policy\r\n\r\nRefund requests are reviewed by the support team.\r\nDuplicate payment refunds require payment verification.\r\nRefunds for unauthorized transactions must be escalated for immediate review.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "refund_policy",
+                                           "product":  "payments",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "refund_policy.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Refund Policy (Version 2.0 - Active)\n\nRefund requests are reviewed by the support team within 24 hours.\nDuplicate payment refunds require payment verification (order ID and transaction amount) and are processed within 3 to 5 business days back to the original payment method.\nRefunds for unauthorized transactions or suspected account compromise must be escalated immediately to the security and on-call team for review.\nStandard product returns are eligible within 30 days of delivery provided the item is in original condition with receipt or invoice evidence.",
+                          "metadata":  {
+                                           "version":  "2.0",
+                                           "policy_group":  "refund_policy",
+                                           "product":  "payments",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-06-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "refund_policy_v2.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Customer Support Payment Policy\r\n\r\nCustomers may report duplicate payments for investigation.\r\nDuplicate payment cases should be reviewed by the support team.\r\nUrgent account-security issues should be escalated immediately.\r\nRefund requests for duplicate payments must be reviewed before approval.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "test_policy",
+                                           "product":  "payments",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "test_policy.txt"
+                                       }
+                      },
+                      {
+                          "page_content":  "Troubleshooting Guide\n\nError Code ERR-402 (Payment Gateway Timeout / Duplicate Deduction):\n- Symptom: Payment screen timed out or customer was billed twice for the same order.\n- Resolution: Upload the payment receipt or bank screenshot showing the transaction amount and Order ID. Do not retry payment until verification completes.\n\nError Code ERR-503 (Service Temporarily Unavailable):\n- Symptom: Account dashboard or API returns HTTP 503.\n- Resolution: Wait 5 minutes and refresh. If persistent, contact support with your device and timestamp.\n\nAccount Lockout / Suspected Compromise:\n- Symptom: Unrecognized login alert or unauthorized password reset.\n- Resolution: Escalate immediately as account compromise so security teams can secure the account.",
+                          "metadata":  {
+                                           "version":  "1.0",
+                                           "policy_group":  "troubleshooting",
+                                           "product":  "all",
+                                           "region":  "global",
+                                           "access_level":  "public",
+                                           "effective_date":  "2026-01-01",
+                                           "expiry_date":  "2099-12-31",
+                                           "source":  "troubleshooting_guide.txt"
+                                       }
+                      }
+                  ]
+}

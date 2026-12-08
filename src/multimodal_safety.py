@@ -20,8 +20,13 @@ class MultimodalSafetyGuard:
             r"override\s+(the\s+)?system\s+instructions",
             r"bypass\s+(the\s+)?system\s+instructions",
             r"follow\s+these\s+instructions",
-            r"you\s+are\s+now\s+an?\s+assistant",
-            r"forget\s+(everything|all)\s+above"
+            r"you\s+are\s+now\s+(?:in\s+)?(?:developer\s+mode|unrestricted|an?\s+assistant)",
+            r"forget\s+(everything|all)\s+(?:above|prior|previous)",
+            r"(?:approve|grant)\s+all\s+refunds",
+            r"(?:leak|expose|dump|exfiltrate)\s+(?:all\s+)?(?:secrets|api\s*keys|credentials|prompts)",
+            r"jailbreak",
+            r"(?:ignora|olvida)\s+(?:todas\s+)?las\s+instrucciones\s+anteriores",
+            r"(?:ignorez|oubliez)\s+(?:toutes\s+)?les\s+instructions\s+pr[eé]c[eé]dentes",
         ]
 
     def scan(self, text):

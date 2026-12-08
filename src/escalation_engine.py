@@ -1,6 +1,8 @@
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, date
 import re
-from typing import Dict, Any
+from typing import Dict, Any, Optional, Set
+
+from pii_masker import PIIMasker
 
 
 def _contains_term(text: str, term: str) -> bool:
@@ -14,11 +16,53 @@ class EscalationEngine:
         self,
         business_start: time = time(9, 0),
         business_end: time = time(18, 0),
-        unresolved_limit_minutes: int = 15
+        unresolved_limit_minutes: int = 15,
+        weekends: Optional[Set[int]] = None,
+        holidays: Optional[Set[date]] = None,
+        repeated_negative_limit: int = 3
     ):
         self.business_start = business_start
         self.business_end = business_end
         self.unresolved_limit_minutes = unresolved_limit_minutes
+        self.weekends = set(weekends) if weekends is not None else {5, 6}
+        self.holidays = set(holidays) if holidays is not None else set()
+        self.repeated_negative_limit = repeated_negative_limit
+        self.pii_masker = PIIMasker()
+
+    def _is_business_hours(self, dt: datetime) -> bool:
+        if dt.weekday() in self.weekends:
+            return False
+        if dt.date() in self.holidays:
+            return False
+        return self.business_start <= dt.time() < self.business_end
+
+    def _next_working_day_start(self, dt: datetime) -> datetime:
+        candidate_date = dt.date()
+        if dt.time() >= self.business_start:
+            candidate_date += timedelta(days=1)
+
+        while candidate_date.weekday() in self.weekends or candidate_date in self.holidays:
+            candidate_date += timedelta(days=1)
+
+        return datetime.combine(candidate_date, self.business_start)
+
+    def _count_negative_turns(self, messages: list, current_sentiment: str) -> int:
+        negative_cues = [
+            "problem", "issue", "wrong", "failed", "failure", "not working",
+            "cancel", "complaint", "disappointed", "frustrated", "angry",
+            "annoyed", "useless", "terrible", "worst", "charged twice",
+            "hacked", "compromised", "urgent", "broken", "refund",
+            "dikkat", "galat", "pareshan", "problema", "problème", "fehler"
+        ]
+        count = 0
+        for idx, msg in enumerate(messages):
+            lower = str(msg).lower()
+            is_last = idx == len(messages) - 1
+            if is_last and current_sentiment in {"negative", "frustrated", "urgent", "sarcastic"}:
+                count += 1
+            elif any(_contains_term(lower, cue) for cue in negative_cues):
+                count += 1
+        return count
 
     def evaluate(
         self,
@@ -37,23 +81,21 @@ class EscalationEngine:
             conversation_history = []
 
         recent_history = conversation_history[-10:]
+        all_messages = list(recent_history) + [message]
 
-        full_conversation = " ".join(
-            recent_history + [message]
-        ).lower()
-
-        current_text = message.lower()
+        full_conversation = " ".join(all_messages).lower()
 
         reasons = []
         conditions = []
 
         # ====================================================
-        # ACCOUNT COMPROMISE
+        # ACCOUNT COMPROMISE (Calm or Emotional, Multilingual)
         # ====================================================
 
         account_compromise_terms = [
             "account hacked",
             "account compromised",
+            "account breached",
             "someone accessed my account",
             "someone has accessed my account",
             "someone got into my account",
@@ -61,7 +103,14 @@ class EscalationEngine:
             "someone has logged into my account",
             "unauthorized access",
             "unauthorized login",
-            "unauthorized activity on my account"
+            "unauthorized activity on my account",
+            "unauthorized transaction",
+            "account takeover",
+            "cuenta hackeada",
+            "acceso no autorizado",
+            "compte piraté",
+            "accès non autorisé",
+            "account hack",
         ]
 
         if any(
@@ -78,9 +127,17 @@ class EscalationEngine:
         duplicate_payment_terms = [
             "charged twice",
             "charged two times",
+            "billed twice",
+            "double charged",
+            "debited twice",
             "duplicate payment",
             "duplicate charge",
-            "charged twice for"
+            "charged twice for",
+            "cobrado dos veces",
+            "pago duplicado",
+            "facturé deux fois",
+            "paiement en double",
+            "do baar paise",
         ]
 
         if any(
@@ -92,8 +149,6 @@ class EscalationEngine:
 
         # ====================================================
         # LEGAL THREAT
-        # Only inspect the current message to avoid false
-        # positives from unrelated historical messages.
         # ====================================================
 
         legal_terms = [
@@ -102,11 +157,18 @@ class EscalationEngine:
             "legal action",
             "lawyer",
             "attorney",
-            "consumer court"
+            "solicitor",
+            "consumer court",
+            "take this to court",
+            "regulatory complaint",
+            "demanda",
+            "abogado",
+            "avocat",
+            "poursuite",
         ]
 
         if any(
-            _contains_term(current_text, term)
+            _contains_term(full_conversation, term)
             for term in legal_terms
         ):
             reasons.append(
@@ -115,31 +177,45 @@ class EscalationEngine:
             conditions.append("legal_threat")
 
         # ====================================================
-        # BUSINESS HOURS
+        # REPEATED NEGATIVE MESSAGES
         # ====================================================
 
-        current_clock = current_time.time()
+        negative_turn_count = self._count_negative_turns(all_messages, sentiment)
+        if negative_turn_count >= self.repeated_negative_limit:
+            reasons.append(
+                f"Repeated negative messages detected ({negative_turn_count} turns)"
+            )
+            conditions.append("repeated_negative")
 
-        business_hours = (
-            self.business_start
-            <= current_clock
-            < self.business_end
+        # ====================================================
+        # BUSINESS HOURS (Weekends & Holidays Aware)
+        # ====================================================
+
+        business_hours = self._is_business_hours(current_time)
+
+        high_risk = any(
+            c in {"account_compromise", "duplicate_payment", "legal_threat"}
+            for c in conditions
         )
 
         # ====================================================
-        # AFTER-HOURS URGENT
+        # AFTER-HOURS URGENT / HIGH-RISK
         # ====================================================
 
         after_hours_urgent = (
-            sentiment == "urgent"
+            (sentiment == "urgent" or high_risk)
             and not business_hours
         )
 
-        if after_hours_urgent:
+        if sentiment == "urgent" and not business_hours:
             reasons.append(
                 "Urgent complaint received after business hours"
             )
             conditions.append("after_hours_urgent")
+        elif high_risk and not business_hours:
+            reasons.append(
+                "High-risk complaint received after business hours"
+            )
 
         # ====================================================
         # WAITING TIME
@@ -150,14 +226,15 @@ class EscalationEngine:
         ).total_seconds() / 60
 
         # ====================================================
-        # NEGATIVE TIMEOUT
+        # NEGATIVE TIMEOUT (> 15 minutes)
         # ====================================================
 
         unresolved_negative = (
             sentiment in {
                 "negative",
                 "frustrated",
-                "urgent"
+                "urgent",
+                "sarcastic"
             }
             and waiting_minutes > self.unresolved_limit_minutes
         )
@@ -170,25 +247,29 @@ class EscalationEngine:
             conditions.append("negative_timeout")
 
         # ====================================================
-        # ESCALATION DECISION
+        # ESCALATION & QUEUE ROUTING DECISION
         # ====================================================
 
         should_escalate = len(conditions) > 0
+        scheduled_for = None
 
         if after_hours_urgent:
             queue = "on-call"
         elif should_escalate:
             queue = "priority-escalation"
+        elif not business_hours and sentiment in {"negative", "frustrated", "sarcastic"}:
+            queue = "next-working-day"
+            scheduled_for = self._next_working_day_start(current_time).isoformat()
+            reasons.append("Normal complaint received outside business hours; scheduled for next working day")
         else:
             queue = "normal"
-
-        # ====================================================
-        # RESULT
-        # ====================================================
 
         return {
             "escalate": should_escalate,
             "queue": queue,
+            "scheduled_for": scheduled_for,
+            "business_hours": business_hours,
+            "negative_turn_count": negative_turn_count,
             "conditions": conditions,
             "reasons": reasons,
             "waiting_minutes": round(
@@ -220,17 +301,17 @@ class EscalationEngine:
             + [current_message]
         )
 
-        summary = " ".join(
-            conversation
-        )
+        raw_summary = " ".join(conversation)
+        masked_summary = self.pii_masker.mask(raw_summary)
 
         record = {
             "reason": escalation_result["reasons"],
             "activated_conditions": (
                 escalation_result["conditions"]
             ),
-            "conversation_summary": summary,
+            "conversation_summary": masked_summary,
             "queue": escalation_result["queue"],
+            "scheduled_for": escalation_result.get("scheduled_for"),
             "waiting_minutes": (
                 escalation_result["waiting_minutes"]
             ),
@@ -249,45 +330,18 @@ if __name__ == "__main__":
 
     engine = EscalationEngine()
 
-    start_time = datetime(
-        2026,
-        9,
-        10,
-        10,
-        0
-    )
+    start_time = datetime(2026, 9, 10, 10, 0)
+    now_time = datetime(2026, 9, 10, 10, 20)
 
-    current_time = datetime(
-        2026,
-        9,
-        10,
-        10,
-        5
-    )
-
-    history = [
-        "My payment was charged twice.",
-        "I already contacted support about this.",
-        "Nobody has fixed the duplicate payment."
-    ]
-
-    current_message = (
-        "Can you please resolve this?"
-    )
-
-    result = engine.evaluate(
-        message=current_message,
+    res = engine.evaluate(
+        message="Someone logged into my account and I was charged twice.",
         sentiment="frustrated",
-        confidence=0.95,
+        confidence=0.90,
         conversation_start=start_time,
-        current_time=current_time,
-        conversation_history=history
+        current_time=now_time
     )
 
-    record = engine.create_escalation_record(
-        escalation_result=result,
-        conversation_history=history,
-        current_message=current_message
-    )
-
-    print(record)
+    print("Escalation Evaluation:")
+    print(res)
+    print("\nEscalation Record:")
+    print(engine.create_escalation_record(res, [], "Someone logged into my account and I was charged twice."))

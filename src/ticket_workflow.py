@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from ticket_extractor import TicketExtractor
 from ticket_validator import TicketValidator
@@ -12,14 +12,23 @@ from ticket_handoff import TicketHandoff
 
 class TicketWorkflow:
 
-    def __init__(self):
+    def __init__(
+        self,
+        sla_manager: Optional[SLAManager] = None,
+        router: Optional[TicketRouter] = None,
+        holidays: Optional[List[str]] = None,
+        priority_sla_minutes: Optional[Dict[str, int]] = None
+    ):
 
         self.extractor = TicketExtractor()
         self.validator = TicketValidator()
         self.priority_calculator = TicketPriorityCalculator()
         self.duplicate_detector = TicketDuplicateDetector()
-        self.sla_manager = SLAManager()
-        self.router = TicketRouter()
+        self.sla_manager = sla_manager or SLAManager(
+            holidays=holidays,
+            priority_sla_minutes=priority_sla_minutes
+        )
+        self.router = router or TicketRouter(holidays=holidays)
         self.handoff = TicketHandoff()
 
     def process(
@@ -33,7 +42,8 @@ class TicketWorkflow:
         sentiment: str = "neutral",
         customer_impact: str = "medium",
         issue_type: str = "general",
-        agents: List[Dict[str, Any]] = None
+        agents: List[Dict[str, Any]] = None,
+        uploaded_evidence: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
 
         # 1. Extract ticket information
@@ -41,6 +51,25 @@ class TicketWorkflow:
             message=message,
             conversation_history=conversation_history
         )
+
+        # Enrich missing fields from verified uploaded evidence (never invent values)
+        if isinstance(uploaded_evidence, dict):
+            ev = uploaded_evidence.get("evidence", uploaded_evidence)
+            if isinstance(ev, dict):
+                if not ticket.get("order") and ev.get("order_ids"):
+                    ticket["order"] = ev["order_ids"][0]
+                if not ticket.get("product") and ev.get("product_names"):
+                    ticket["product"] = ev["product_names"][0]
+                if not ticket.get("evidence"):
+                    parts = []
+                    if ev.get("order_ids"):
+                        parts.append("Order " + str(ev["order_ids"][0]))
+                    if ev.get("amounts"):
+                        parts.append("Amount " + str(ev["amounts"][0]))
+                    if ev.get("error_codes"):
+                        parts.append("Error " + str(ev["error_codes"][0]))
+                    if parts:
+                        ticket["evidence"] = "Uploaded file (" + ", ".join(parts) + ")"
 
         # 2. Validate mandatory information
         validation = self.validator.validate(ticket)
@@ -52,20 +81,21 @@ class TicketWorkflow:
                 "validation": validation
             }
 
-        # 3. Calculate priority
+        # 3. Calculate SLA & priority
+        preliminary_priority = severity.lower() if severity else "medium"
         sla_result = self.sla_manager.check_sla(
             start_time=start_time,
-            current_time=current_time
+            current_time=current_time,
+            priority=preliminary_priority
         )
 
         priority_result = self.priority_calculator.calculate(
             severity=severity,
             sentiment=sentiment,
-            waiting_minutes=sla_result[
-                "elapsed_working_minutes"
-            ],
+            waiting_minutes=sla_result["elapsed_working_minutes"],
             customer_impact=customer_impact,
-            sla_breached=sla_result["breached"]
+            sla_breached=sla_result["breached"],
+            sla_warning=sla_result["warning"]
         )
 
         ticket["priority"] = priority_result["priority"]
@@ -76,11 +106,13 @@ class TicketWorkflow:
             existing_tickets=existing_tickets
         )
 
-        # 5. Check for related tickets
+        # 5. Check for related tickets & grouping
         related_result = self.duplicate_detector.find_related(
             new_ticket=ticket,
             existing_tickets=existing_tickets
         )
+        if related_result.get("group_id"):
+            ticket["group_id"] = related_result["group_id"]
 
         # 6. Route ticket
         if agents is None:
@@ -89,19 +121,23 @@ class TicketWorkflow:
         routing_result = self.router.route_ticket(
             issue_type=issue_type,
             agents=agents,
-            current_hour=current_time.hour
+            current_hour=current_time.hour,
+            current_time=current_time,
+            priority=ticket["priority"]
         )
 
-        # 7. Create masked handoff summary
+        # 7. Determine final status & SLA auto-escalation
         ticket["status"] = "open"
+        ticket["sla_escalated"] = False
+        ticket["escalation_queue"] = None
 
         if duplicate_result["is_duplicate"]:
             ticket["status"] = "duplicate"
-
-        if sla_result["breached"]:
+        elif sla_result["breached"]:
             ticket["status"] = "sla_breached"
-
-        if not routing_result["assigned"]:
+            ticket["sla_escalated"] = True
+            ticket["escalation_queue"] = "sla-breach-escalation"
+        elif not routing_result["assigned"]:
             ticket["status"] = "awaiting_assignment"
 
         handoff_summary = self.handoff.create_summary(

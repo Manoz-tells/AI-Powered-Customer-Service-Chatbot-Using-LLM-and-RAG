@@ -162,3 +162,46 @@ def test_ticket_extractor_and_workflow_without_api_key(monkeypatch):
         current_time=datetime(2026, 9, 15, 10, 5),
     )
     assert incomplete["status"] == "needs_information"
+
+
+def test_sla_runtime_update_auto_escalation_and_group_separation():
+    sla = SLAManager(sla_minutes=60)
+    sla.update_config(sla_minutes=30, holidays=["2026-12-25"])
+    # 2026-12-25 is a holiday -> 0 working minutes
+    holiday_res = sla.check_sla(
+        start_time=datetime(2026, 12, 25, 10, 0),
+        current_time=datetime(2026, 12, 25, 11, 0),
+    )
+    assert holiday_res["elapsed_working_minutes"] == 0
+
+    # Partial seconds do not overcount
+    sec_res = sla.check_sla(
+        start_time=datetime(2026, 12, 7, 10, 0, 30),
+        current_time=datetime(2026, 12, 7, 10, 0, 45),
+    )
+    assert sec_res["elapsed_working_minutes"] == 0
+
+    # Unrelated customers on same product must NOT be grouped
+    detector = TicketDuplicateDetector()
+    rel = detector.find_related(
+        {"customer": "Alice", "order": "ORD-1111", "product": "Pro Cloud Plan", "issue": "Login issue"},
+        [{"ticket_id": "T-1", "customer": "Bob", "order": "ORD-2222", "product": "Pro Cloud Plan", "issue": "Billing"}],
+    )
+    assert rel["is_related"] is False
+    assert "T-1" in rel["unrelated_tickets"]
+
+    # Handoff masks card/CVV/UPI while preserving partial email
+    handoff = TicketHandoff()
+    summary = handoff.create_summary({
+        "customer": "Alice",
+        "order": "ORD-1111",
+        "product": "Pro Cloud Plan",
+        "issue": "Card 4111-2222-3333-4444 CVV: 123 UPI alice@okaxis",
+        "evidence": "pdf",
+        "contact_details": "alice@example.com",
+        "priority": "high",
+    })
+    assert "4111" not in summary["issue"]
+    assert "123" not in summary["issue"]
+    assert "alice@okaxis" not in summary["issue"]
+    assert summary["contact_details"] == "a***e@example.com"

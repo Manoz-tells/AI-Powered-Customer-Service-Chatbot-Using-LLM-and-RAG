@@ -1,0 +1,6 @@
+Customer Refund Policy (Version 2.0 - Active)
+
+Refund requests are reviewed by the support team within 24 hours.
+Duplicate payment refunds require payment verification (order ID and transaction amount) and are processed within 3 to 5 business days back to the original payment method.
+Refunds for unauthorized transactions or suspected account compromise must be escalated immediately to the security and on-call team for review.
+Standard product returns are eligible within 30 days of delivery provided the item is in original condition with receipt or invoice evidence.

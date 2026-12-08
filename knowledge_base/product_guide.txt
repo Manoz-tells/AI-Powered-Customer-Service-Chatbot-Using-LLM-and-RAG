@@ -1,0 +1,8 @@
+Product Documentation Guide
+
+1. Pro Cloud Plan (Product Code: PRD-CLOUD-01):
+   Includes 1 TB cloud backup, priority 24x7 support, and automated invoice billing. Monthly subscription is Rs 1499.
+2. Wireless Earbuds Pro (Product Code: PRD-EAR-02):
+   Bluetooth 5.3 active noise-cancelling earbuds with 1-year hardware warranty and USB-C fast charging.
+3. Smart Home Hub (Product Code: PRD-HUB-03):
+   Wi-Fi 6 and Zigbee smart controller compatible with iOS and Android companion apps.

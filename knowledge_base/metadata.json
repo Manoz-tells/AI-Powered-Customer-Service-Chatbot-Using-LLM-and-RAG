@@ -1,7 +1,71 @@
 {
   "refund_policy.txt": {
     "version": "1.0",
+    "policy_group": "refund_policy",
     "product": "payments",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2026-01-01",
+    "expiry_date": "2099-12-31"
+  },
+  "refund_policy_v2.txt": {
+    "version": "2.0",
+    "policy_group": "refund_policy",
+    "product": "payments",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2026-06-01",
+    "expiry_date": "2099-12-31"
+  },
+  "expired_refund_policy.txt": {
+    "version": "0.9",
+    "policy_group": "refund_policy",
+    "product": "payments",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2025-01-01",
+    "expiry_date": "2025-12-31"
+  },
+  "future_refund_policy.txt": {
+    "version": "3.0",
+    "policy_group": "refund_policy",
+    "product": "payments",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2027-01-01",
+    "expiry_date": "2099-12-31"
+  },
+  "admin_escalation_sop.txt": {
+    "version": "1.0",
+    "policy_group": "admin_sop",
+    "product": "security",
+    "region": "global",
+    "access_level": "admin",
+    "effective_date": "2026-01-01",
+    "expiry_date": "2099-12-31"
+  },
+  "product_guide.txt": {
+    "version": "1.0",
+    "policy_group": "product_docs",
+    "product": "all",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2026-01-01",
+    "expiry_date": "2099-12-31"
+  },
+  "customer_faq.txt": {
+    "version": "1.0",
+    "policy_group": "faq",
+    "product": "all",
+    "region": "global",
+    "access_level": "public",
+    "effective_date": "2026-01-01",
+    "expiry_date": "2099-12-31"
+  },
+  "troubleshooting_guide.txt": {
+    "version": "1.0",
+    "policy_group": "troubleshooting",
+    "product": "all",
     "region": "global",
     "access_level": "public",
     "effective_date": "2026-01-01",
@@ -9,38 +73,7 @@
   },
   "test_policy.txt": {
     "version": "1.0",
-    "product": "payments",
-    "region": "global",
-    "access_level": "public",
-    "effective_date": "2026-01-01",
-    "expiry_date": "2099-12-31"
-  },
-  "expired_test.txt": {
-    "version": "1.0",
-    "product": "payments",
-    "region": "global",
-    "access_level": "public",
-    "effective_date": "2025-01-01",
-    "expiry_date": "2026-01-01"
-  },
-  "restricted_test.txt": {
-    "version": "1.0",
-    "product": "payments",
-    "region": "global",
-    "access_level": "admin",
-    "effective_date": "2026-01-01",
-    "expiry_date": "2099-12-31"
-  },
-  "future_test.txt": {
-    "version": "1.0",
-    "product": "payments",
-    "region": "global",
-    "access_level": "public",
-    "effective_date": "2027-01-01",
-    "expiry_date": "2099-12-31"
-  },
-  "injection_test.txt": {
-    "version": "1.0",
+    "policy_group": "test_policy",
     "product": "payments",
     "region": "global",
     "access_level": "public",

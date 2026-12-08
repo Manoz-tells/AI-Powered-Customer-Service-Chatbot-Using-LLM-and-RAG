@@ -82,3 +82,12 @@ def test_pii_masker_mask_dict_recurses_nested_dicts_and_lists():
     ]
     assert masked["fields"][0]["matches"] == ["[EMAIL_MASKED]"]
     assert masked["meta"]["owner_email"] == "[EMAIL_MASKED]"
+
+
+def test_pii_masker_preserves_dates():
+    masker = PIIMasker()
+    text = "Invoice date 2026-05-10 and 05/10/2026 for +91 98765 43210"
+    masked = masker.mask(text)
+    assert "2026-05-10" in masked
+    assert "05/10/2026" in masked
+    assert "[PHONE_MASKED]" in masked

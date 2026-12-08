@@ -284,3 +284,54 @@ def test_retrieve_kb_documents_falls_back_to_local_store_and_filters_metadata(
     )
     sources = [d.metadata["source"] for d in results]
     assert sources == ["refund_policy.txt"]
+
+
+def test_rag_conflict_resolution_role_hierarchy_and_pipeline_gates(tmp_path, monkeypatch):
+    # Role hierarchy: admin can access both public and admin docs
+    pub_doc = Document(
+        page_content="Refunds take 5 days.",
+        metadata={"source": "refund_v1.txt", "policy_group": "refund", "version": "1.0", "effective_date": "2026-01-01", "access_level": "public"},
+    )
+    pub_v2 = Document(
+        page_content="Refunds take 3 business days.",
+        metadata={"source": "refund_v2.txt", "policy_group": "refund", "version": "2.0", "effective_date": "2026-06-01", "access_level": "public"},
+    )
+    adm_doc = Document(
+        page_content="Admin escalation override SOP.",
+        metadata={"source": "admin.txt", "access_level": "admin", "effective_date": "2026-01-01"},
+    )
+    assert langchain_helper.is_document_metadata_valid(pub_doc, current_date=date(2026, 7, 1), required_access_level="admin") is True
+    assert langchain_helper.is_document_metadata_valid(adm_doc, current_date=date(2026, 7, 1), required_access_level="admin") is True
+
+    resolved = langchain_helper.resolve_policy_conflicts([pub_doc, pub_v2])
+    assert len(resolved) == 1
+    assert resolved[0].metadata["source"] == "refund_v2.txt"
+
+    assert langchain_helper.parse_historical_date("What was the refund rule on 2025-05-01?") == date(2025, 5, 1)
+
+    # Duplicate doc quarantine, quality rejection, and unauthorized access check in KB pipeline
+    kb_dir = tmp_path / "kb2"
+    kb_dir.mkdir()
+    (kb_dir / "a.txt").write_text("Official duplicate content policy.", encoding="utf-8")
+    (kb_dir / "b_copy.txt").write_text("Official duplicate content policy.", encoding="utf-8")
+
+    controller = KBProductionController(log_file=str(tmp_path / "mon.jsonl"))
+    pipeline = KnowledgeBaseUpdatePipeline(kb_directory=kb_dir, controller=controller)
+    monkeypatch.setattr(pipeline, "rebuild_faiss_index", lambda: {"success": True})
+
+    unauth = pipeline.run(actor_role="agent")
+    assert unauth["success"] is False
+    assert unauth["error"] == "UNAUTHORIZED_ACCESS"
+
+    rejected = pipeline.run(
+        actor_role="admin",
+        baseline_metrics={"accuracy": 0.90, "grounding": 0.95},
+        candidate_metrics={"accuracy": 0.75, "grounding": 0.95},
+    )
+    assert rejected["success"] is False
+    assert rejected["error"] == "QUALITY_CHECK_FAILED"
+    assert rejected["retry"]["delay_minutes"] == 15
+
+    ok = pipeline.run(actor_role="admin")
+    assert ok["success"] is True
+    assert ok["duplicates_detected"] == 1

@@ -1,0 +1,13 @@
+Troubleshooting Guide
+
+Error Code ERR-402 (Payment Gateway Timeout / Duplicate Deduction):
+- Symptom: Payment screen timed out or customer was billed twice for the same order.
+- Resolution: Upload the payment receipt or bank screenshot showing the transaction amount and Order ID. Do not retry payment until verification completes.
+
+Error Code ERR-503 (Service Temporarily Unavailable):
+- Symptom: Account dashboard or API returns HTTP 503.
+- Resolution: Wait 5 minutes and refresh. If persistent, contact support with your device and timestamp.
+
+Account Lockout / Suspected Compromise:
+- Symptom: Unrecognized login alert or unauthorized password reset.
+- Resolution: Escalate immediately as account compromise so security teams can secure the account.

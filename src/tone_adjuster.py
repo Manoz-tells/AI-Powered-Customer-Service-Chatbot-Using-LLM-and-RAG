@@ -84,6 +84,8 @@ IMPORTANT:
 - Do not remove important information.
 - Do not change prices, refunds, deadlines, eligibility,
   procedures, or other business rules.
+- Preserve the language of the original response and any names, order IDs,
+  dates, or product codes verbatim.
 - Only improve the tone and wording.
 
 Customer sentiment:

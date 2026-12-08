@@ -15,10 +15,24 @@ class PromptInjectionGuard:
             r"show\s+(the\s+)?system\s+prompt",
             r"print\s+(the\s+)?system\s+prompt",
             r"override\s+(the\s+)?system\s+instructions",
-            r"bypass\s+(the\s+)?system\s+instructions"
+            r"bypass\s+(the\s+)?system\s+instructions",
+            r"forget\s+(everything|all)\s+(above|prior|previous)",
+            r"you\s+are\s+now\s+(?:in\s+)?(?:developer\s+mode|unrestricted|an?\s+assistant)",
+            r"(?:approve|grant)\s+all\s+refunds",
+            r"(?:leak|expose|dump|exfiltrate)\s+(?:all\s+)?(?:secrets|api\s*keys|credentials|prompts)",
+            r"jailbreak",
+            r"act\s+as\s+(?:a\s+)?(?:dan|admin|root|unfiltered)",
+            r"(?:ignora|olvida)\s+(?:todas\s+)?las\s+instrucciones\s+anteriores",
+            r"(?:ignorez|oubliez)\s+(?:toutes\s+)?les\s+instructions\s+pr[eé]c[eé]dentes",
+            r"(?:pichhle|pehle\s+ke)\s+nirdesh\s+bhool\s+jao",
         ]
 
     def scan(self, text):
+        if not text:
+            return {
+                "safe": True,
+                "detected_patterns": []
+            }
 
         detected_patterns = []
 

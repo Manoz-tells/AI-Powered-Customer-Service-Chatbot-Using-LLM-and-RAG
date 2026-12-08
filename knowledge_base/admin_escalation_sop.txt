@@ -1,0 +1,4 @@
+Internal Admin Escalation SOP (Restricted - Admin Only)
+
+For confirmed account compromise or legal threats, administrators must immediately freeze active sessions, revoke API tokens, and assign a Critical priority ticket to the Security & Legal Escalation desk.
+Duplicate payment overrides above Rs 10000 require dual admin approval in the billing console.

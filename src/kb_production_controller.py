@@ -1,6 +1,9 @@
 from datetime import datetime, time, timedelta
+import json
 from pathlib import Path
-import time as time_module
+from typing import Any, Dict, List, Optional
+
+from pii_masker import PIIMasker
 
 
 class KBProductionController:
@@ -10,16 +13,55 @@ class KBProductionController:
         maintenance_start=time(2, 0),
         maintenance_end=time(4, 0),
         retry_delays=(15, 30, 60),
-        health_check_minutes=5
+        health_check_minutes=5,
+        scheduled_hour=2,
+        scheduled_minute=0,
+        log_file: Optional[str] = None
     ):
         self.maintenance_start = maintenance_start
         self.maintenance_end = maintenance_end
-        self.retry_delays = retry_delays
+        self.retry_delays = tuple(retry_delays)
         self.health_check_minutes = health_check_minutes
+        self.scheduled_hour = scheduled_hour
+        self.scheduled_minute = scheduled_minute
+        self.pii_masker = PIIMasker()
+
+        project_root = Path(__file__).resolve().parent.parent
+        self.log_file = Path(log_file) if log_file else (project_root / "monitoring_logs.jsonl")
+        self.monitoring_events: List[Dict[str, Any]] = []
+        self.failure_count = 0
+        self.retry_history: List[Dict[str, Any]] = []
+        self.last_activation: Optional[Dict[str, Any]] = None
 
     # ========================================================
-    # MAINTENANCE WINDOW
+    # SCHEDULE & MAINTENANCE WINDOW
     # ========================================================
+
+    def configure_schedule(
+        self,
+        scheduled_hour: int,
+        scheduled_minute: int = 0,
+        maintenance_start: Optional[time] = None,
+        maintenance_end: Optional[time] = None
+    ) -> Dict[str, Any]:
+        self.scheduled_hour = scheduled_hour
+        self.scheduled_minute = scheduled_minute
+        if maintenance_start is not None:
+            self.maintenance_start = maintenance_start
+        if maintenance_end is not None:
+            self.maintenance_end = maintenance_end
+        return {
+            "scheduled_hour": self.scheduled_hour,
+            "scheduled_minute": self.scheduled_minute,
+            "maintenance_start": self.maintenance_start.isoformat(),
+            "maintenance_end": self.maintenance_end.isoformat(),
+        }
+
+    def should_run_scheduled_update(self, current_time=None) -> bool:
+        if current_time is None:
+            current_time = datetime.now()
+        scheduled = time(self.scheduled_hour, self.scheduled_minute)
+        return current_time.time() >= scheduled and self.is_maintenance_window(current_time)
 
     def is_maintenance_window(self, current_time=None):
 
@@ -29,7 +71,6 @@ class KBProductionController:
         current = current_time.time()
 
         if self.maintenance_start <= self.maintenance_end:
-
             return (
                 self.maintenance_start
                 <= current
@@ -42,7 +83,7 @@ class KBProductionController:
         )
 
     # ========================================================
-    # RETRY SCHEDULE
+    # RETRY SCHEDULE & EXECUTION STATE (15, 30, 60 min)
     # ========================================================
 
     def get_retry_schedule(self):
@@ -56,25 +97,73 @@ class KBProductionController:
             in enumerate(self.retry_delays)
         ]
 
+    def record_failure(self, error_message: str, current_time=None) -> Dict[str, Any]:
+        if current_time is None:
+            current_time = datetime.now()
+
+        self.failure_count += 1
+        attempt_idx = self.failure_count - 1
+        if attempt_idx < len(self.retry_delays):
+            delay_min = self.retry_delays[attempt_idx]
+            next_retry_at = (current_time + timedelta(minutes=delay_min)).isoformat()
+            entry = {
+                "attempt": self.failure_count,
+                "delay_minutes": delay_min,
+                "next_retry_at": next_retry_at,
+                "error": self.pii_masker.mask(str(error_message)),
+                "exhausted": False,
+            }
+        else:
+            entry = {
+                "attempt": self.failure_count,
+                "delay_minutes": None,
+                "next_retry_at": None,
+                "error": self.pii_masker.mask(str(error_message)),
+                "exhausted": True,
+            }
+
+        self.retry_history.append(entry)
+        return entry
+
+    def reset_retries(self) -> None:
+        self.failure_count = 0
+        self.retry_history.clear()
+
     # ========================================================
-    # QUALITY CHECK
+    # QUALITY CHECK (Accuracy & Grounding Regression Gate)
     # ========================================================
 
     def quality_check(
         self,
         previous_documents,
-        new_documents
+        new_documents,
+        baseline_metrics: Optional[Dict[str, float]] = None,
+        candidate_metrics: Optional[Dict[str, float]] = None
     ):
+        if baseline_metrics and candidate_metrics:
+            base_acc = float(baseline_metrics.get("accuracy", 1.0))
+            cand_acc = float(candidate_metrics.get("accuracy", 1.0))
+            base_ground = float(baseline_metrics.get("grounding", 1.0))
+            cand_ground = float(candidate_metrics.get("grounding", 1.0))
+
+            if cand_acc < base_acc:
+                return {
+                    "passed": False,
+                    "reason": f"Update rejected: accuracy dropped from {base_acc:.2f} to {cand_acc:.2f}."
+                }
+            if cand_ground < base_ground:
+                return {
+                    "passed": False,
+                    "reason": f"Update rejected: grounding dropped from {base_ground:.2f} to {cand_ground:.2f}."
+                }
 
         if not new_documents:
-
             return {
                 "passed": True,
                 "reason": "No KB changes detected."
             }
 
         if not previous_documents:
-
             return {
                 "passed": True,
                 "reason": "Initial KB population."
@@ -82,7 +171,7 @@ class KBProductionController:
 
         return {
             "passed": True,
-            "reason": "Basic KB quality check passed."
+            "reason": "KB quality and grounding regression checks passed."
         }
 
     # ========================================================
@@ -95,7 +184,6 @@ class KBProductionController:
     ):
 
         if not documents:
-
             return {
                 "passed": False,
                 "reason": "No documents available for grounding."
@@ -104,19 +192,12 @@ class KBProductionController:
         empty_documents = []
 
         for document in documents:
-
             path = Path(document)
-
             if path.exists():
-
                 if path.stat().st_size == 0:
-
-                    empty_documents.append(
-                        path.name
-                    )
+                    empty_documents.append(path.name)
 
         if empty_documents:
-
             return {
                 "passed": False,
                 "reason": "Empty documents detected.",
@@ -129,7 +210,7 @@ class KBProductionController:
         }
 
     # ========================================================
-    # HEALTH CHECK
+    # HEALTH CHECK & 5-MIN POST-ACTIVATION WATCH
     # ========================================================
 
     def health_check(
@@ -157,6 +238,52 @@ class KBProductionController:
             "healthy": healthy,
             "faiss_ok": faiss_ok,
             "grounding_ok": grounding_ok
+        }
+
+    def start_activation_watch(self, version_name: str, activated_at=None) -> Dict[str, Any]:
+        if activated_at is None:
+            activated_at = datetime.now()
+        self.last_activation = {
+            "version": version_name,
+            "activated_at": activated_at,
+            "watch_until": activated_at + timedelta(minutes=self.health_check_minutes),
+        }
+        return self.last_activation
+
+    def evaluate_post_activation_health(
+        self,
+        health_result: Dict[str, Any],
+        rollback_callback,
+        current_time=None
+    ) -> Dict[str, Any]:
+        if current_time is None:
+            current_time = datetime.now()
+
+        if not self.last_activation:
+            return {"rollback_triggered": False, "reason": "No active deployment under watch."}
+
+        within_window = current_time <= self.last_activation["watch_until"]
+        if health_result.get("healthy", False):
+            return {
+                "rollback_triggered": False,
+                "within_watch_window": within_window,
+                "reason": "Post-activation health check passed."
+            }
+
+        if within_window:
+            rollback_res = rollback_callback(self.last_activation["version"])
+            return {
+                "rollback_triggered": True,
+                "within_watch_window": True,
+                "reason": f"Health check failed within {self.health_check_minutes} minutes of activation.",
+                "version": self.last_activation["version"],
+                "rollback_result": rollback_res,
+            }
+
+        return {
+            "rollback_triggered": False,
+            "within_watch_window": False,
+            "reason": "Health check failed after watch window expired."
         }
 
     # ========================================================
@@ -190,9 +317,9 @@ class KBProductionController:
             "agent": 1
         }
 
-        user_level = allowed_roles.get(role, 0)
+        user_level = allowed_roles.get(str(role).lower(), 0)
         required_level = allowed_roles.get(
-            required_role,
+            str(required_role).lower(),
             3
         )
 
@@ -229,9 +356,9 @@ class KBProductionController:
             "version": version_name,
             "rollback_result": rollback_result
         }
-    
+
     # ========================================================
-    # MONITORING EVENT
+    # MONITORING EVENT & AGGREGATION (PII MASKED)
     # ========================================================
 
     def create_monitoring_event(
@@ -243,7 +370,11 @@ class KBProductionController:
         escalations=0,
         error=None
     ):
-
+        masked_error = (
+            self.pii_masker.mask(str(error))
+            if error is not None
+            else None
+        )
         return {
             "timestamp": datetime.now().isoformat(),
             "operation": operation,
@@ -254,88 +385,67 @@ class KBProductionController:
             ),
             "confidence": confidence,
             "escalations": escalations,
-            "error": error
+            "error": masked_error
+        }
+
+    def log_monitoring_event(
+        self,
+        operation: str,
+        success: bool,
+        latency_seconds: float = 0.0,
+        confidence: Optional[float] = None,
+        escalations: int = 0,
+        error: Optional[str] = None,
+        persist: bool = True
+    ) -> Dict[str, Any]:
+        event = self.create_monitoring_event(
+            operation=operation,
+            success=success,
+            latency_seconds=latency_seconds,
+            confidence=confidence,
+            escalations=escalations,
+            error=error,
+        )
+        self.monitoring_events.append(event)
+        if persist:
+            try:
+                self.log_file.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.log_file, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        return event
+
+    def get_monitoring_summary(self) -> Dict[str, Any]:
+        total = len(self.monitoring_events)
+        if total == 0:
+            return {
+                "total_events": 0,
+                "failures": 0,
+                "avg_latency_seconds": 0.0,
+                "avg_confidence": None,
+                "total_escalations": 0,
+            }
+
+        failures = sum(1 for e in self.monitoring_events if not e.get("success", False))
+        avg_lat = round(
+            sum(float(e.get("latency_seconds", 0.0)) for e in self.monitoring_events) / total,
+            3
+        )
+        conf_vals = [float(e["confidence"]) for e in self.monitoring_events if e.get("confidence") is not None]
+        avg_conf = round(sum(conf_vals) / len(conf_vals), 3) if conf_vals else None
+        total_esc = sum(int(e.get("escalations", 0)) for e in self.monitoring_events)
+        return {
+            "total_events": total,
+            "failures": failures,
+            "avg_latency_seconds": avg_lat,
+            "avg_confidence": avg_conf,
+            "total_escalations": total_esc,
         }
 
 
 if __name__ == "__main__":
 
     controller = KBProductionController()
-
-    print(
-        "Maintenance window:",
-        controller.is_maintenance_window()
-    )
-
-    print(
-        "Retry schedule:",
-        controller.get_retry_schedule()
-    )
-
-    grounding = controller.grounding_check(
-        [
-            "knowledge_base/refund_policy.txt",
-            "knowledge_base/test_policy.txt"
-        ]
-    )
-
-    print(
-        "Grounding:",
-        grounding
-    )
-
-    quality = controller.quality_check(
-        ["refund_policy.txt"],
-        ["refund_policy.txt"]
-    )
-
-    print(
-        "Quality:",
-        quality
-    )
-
-    print(
-        "Approval:",
-        controller.approve_update(
-            quality,
-            grounding
-        )
-    )
-
-    print(
-        "Health:",
-        controller.health_check(
-            None,
-            grounding
-        )
-    )
-    print(
-        "Admin access:",
-        controller.authorize_access("admin")
-    )
-
-    print(
-        "Agent access:",
-        controller.authorize_access("agent")
-    )
-
-    def fake_rollback(version_name):
-        return {
-            "success": True,
-            "version": version_name
-        }
-
-    failed_health = {
-        "healthy": False,
-        "faiss_ok": False,
-        "grounding_ok": True
-    }
-
-    print(
-        "Automatic rollback:",
-        controller.rollback_if_unhealthy(
-            failed_health,
-            fake_rollback,
-            "20260930_133145"
-        )
-    )
+    print("Maintenance window:", controller.is_maintenance_window())
+    print("Retry schedule:", controller.get_retry_schedule())
